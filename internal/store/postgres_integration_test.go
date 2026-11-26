@@ -564,3 +564,102 @@ func TestPostgresZonesAndLocationEvaluation(t *testing.T) {
 		t.Fatalf("delete zone: devices=%v err=%v", removedDevices, err)
 	}
 }
+
+func TestPostgresScheduleRoundTrip(t *testing.T) {
+	connectionString := os.Getenv("DATABASE_URL")
+	if connectionString == "" {
+		t.Skip("DATABASE_URL is not set")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	repository, err := Open(ctx, connectionString)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repository.Close()
+	if err := repository.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	deviceID := fmt.Sprintf("schedule-device-%d", time.Now().UnixNano())
+	codeSum := sha256.Sum256([]byte("schedule-enrollment-" + deviceID))
+	codeHash := hex.EncodeToString(codeSum[:])
+	if _, err := repository.CreateDevice(ctx, deviceID, "Schedule test", codeHash, domain.DefaultConfig()); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = repository.DeleteDevice(context.Background(), deviceID) }()
+
+	assertConfigVersion := func(t *testing.T, want int64) {
+		t.Helper()
+		config, err := repository.GetConfig(ctx, deviceID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if config.Version != want {
+			t.Fatalf("config version = %d, want %d", config.Version, want)
+		}
+	}
+	assertConfigVersion(t, 1)
+
+	scheduleID := fmt.Sprintf("schedule-%d", time.Now().UnixNano())
+	input := domain.ScheduleInput{
+		Name: "School pickup", Enabled: true, Days: []int{1, 2, 3, 4, 5},
+		Start: "14:45", End: "15:30", Priority: 10,
+		LocationIntervalSeconds: 10, SyncIntervalSeconds: 30,
+	}
+	schedule, err := repository.CreateSchedule(ctx, scheduleID, deviceID, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if schedule.ID != scheduleID || schedule.Name != input.Name || !schedule.Enabled ||
+		len(schedule.Days) != 5 || schedule.Days[0] != 1 || schedule.Days[4] != 5 ||
+		schedule.Start != "14:45" || schedule.End != "15:30" || schedule.Priority != 10 ||
+		schedule.LocationIntervalSeconds != 10 || schedule.SyncIntervalSeconds != 30 ||
+		schedule.Version != 1 || schedule.CreatedAt.IsZero() || schedule.UpdatedAt.IsZero() {
+		t.Fatalf("created schedule: %#v", schedule)
+	}
+	assertConfigVersion(t, 2)
+
+	schedules, err := repository.ListSchedules(ctx, deviceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(schedules) != 1 || schedules[0].ID != scheduleID || schedules[0].Name != input.Name {
+		t.Fatalf("listed schedules: %#v", schedules)
+	}
+
+	updatedInput := input
+	updatedInput.LocationIntervalSeconds = 15
+	updatedInput.SyncIntervalSeconds = 45
+	updated, err := repository.UpdateSchedule(ctx, deviceID, scheduleID, updatedInput)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.LocationIntervalSeconds != 15 || updated.SyncIntervalSeconds != 45 || updated.Version != 2 {
+		t.Fatalf("updated schedule: %#v", updated)
+	}
+	assertConfigVersion(t, 3)
+
+	if err := repository.DeleteSchedule(ctx, deviceID, scheduleID); err != nil {
+		t.Fatal(err)
+	}
+	assertConfigVersion(t, 4)
+	schedules, err = repository.ListSchedules(ctx, deviceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(schedules) != 0 {
+		t.Fatalf("schedules after delete: %#v", schedules)
+	}
+
+	if err := repository.DeleteSchedule(ctx, deviceID, scheduleID); err != ErrNotFound {
+		t.Fatalf("delete missing schedule error = %v, want %v", err, ErrNotFound)
+	}
+	if _, err := repository.UpdateSchedule(ctx, deviceID, scheduleID, input); err != ErrNotFound {
+		t.Fatalf("update missing schedule error = %v, want %v", err, ErrNotFound)
+	}
+	if _, err := repository.ListSchedules(ctx, deviceID+"-missing"); err != ErrNotFound {
+		t.Fatalf("list missing device error = %v, want %v", err, ErrNotFound)
+	}
+	assertConfigVersion(t, 4)
+}

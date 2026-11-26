@@ -34,6 +34,7 @@ type fakeRepository struct {
 	zoneEvents       []domain.ZoneEvent
 	zoneState        *domain.ZoneState
 	deletedZoneID    string
+	schedules        []domain.Schedule
 }
 
 func (f *fakeRepository) Ping(context.Context) error { return nil }
@@ -177,6 +178,53 @@ func (f *fakeRepository) UpdateZone(_ context.Context, id string, patch domain.Z
 func (f *fakeRepository) DeleteZone(_ context.Context, id string) ([]string, error) {
 	f.deletedZoneID = id
 	return nil, nil
+}
+func (f *fakeRepository) ListSchedules(context.Context, string) ([]domain.Schedule, error) {
+	schedules := make([]domain.Schedule, len(f.schedules))
+	copy(schedules, f.schedules)
+	return schedules, nil
+}
+func (f *fakeRepository) CreateSchedule(_ context.Context, id, deviceID string, input domain.ScheduleInput) (domain.Schedule, error) {
+	now := time.Now().UTC()
+	schedule := domain.Schedule{
+		ID: id, Name: input.Name, Enabled: input.Enabled, Days: input.Days,
+		Start: input.Start, End: input.End, Priority: input.Priority,
+		LocationIntervalSeconds: input.LocationIntervalSeconds,
+		SyncIntervalSeconds:     input.SyncIntervalSeconds,
+		Version:                 1, CreatedAt: now, UpdatedAt: now,
+	}
+	f.schedules = append(f.schedules, schedule)
+	return schedule, nil
+}
+func (f *fakeRepository) UpdateSchedule(_ context.Context, deviceID, scheduleID string, input domain.ScheduleInput) (domain.Schedule, error) {
+	for index, schedule := range f.schedules {
+		if schedule.ID != scheduleID {
+			continue
+		}
+		schedule.Name = input.Name
+		schedule.Enabled = input.Enabled
+		schedule.Days = input.Days
+		schedule.Start = input.Start
+		schedule.End = input.End
+		schedule.Priority = input.Priority
+		schedule.LocationIntervalSeconds = input.LocationIntervalSeconds
+		schedule.SyncIntervalSeconds = input.SyncIntervalSeconds
+		schedule.Version++
+		schedule.UpdatedAt = time.Now().UTC()
+		f.schedules[index] = schedule
+		return schedule, nil
+	}
+	return domain.Schedule{}, store.ErrNotFound
+}
+func (f *fakeRepository) DeleteSchedule(_ context.Context, deviceID, scheduleID string) error {
+	for index, schedule := range f.schedules {
+		if schedule.ID != scheduleID {
+			continue
+		}
+		f.schedules = append(f.schedules[:index], f.schedules[index+1:]...)
+		return nil
+	}
+	return store.ErrNotFound
 }
 func (f *fakeRepository) ListDeviceZones(context.Context, string, bool) ([]domain.Zone, error) {
 	return f.zones, nil
@@ -765,6 +813,106 @@ func TestAdminCanUpdateAndDeleteZone(t *testing.T) {
 	server.ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusOK || repo.deletedZoneID != "zone-1" {
 		t.Fatalf("delete status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+}
+
+func TestAdminCanCRUDSchedules(t *testing.T) {
+	repo := &fakeRepository{}
+	server := New(repo, "admin-secret")
+	createBody := `{"name":"School pickup","enabled":true,"days":[1,2,3,4,5],"start":"14:45","end":"15:30","priority":10,"location_interval_seconds":10,"sync_interval_seconds":30}`
+
+	request := httptest.NewRequest(http.MethodPost, "/api/admin/devices/device-1/schedules", strings.NewReader(createBody))
+	request.Header.Set("Authorization", "Bearer admin-secret")
+	recorder := httptest.NewRecorder()
+	server.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusCreated {
+		t.Fatalf("create status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	var created struct {
+		Schedule domain.Schedule `json:"schedule"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	schedule := created.Schedule
+	if schedule.ID == "" || schedule.Name != "School pickup" || !schedule.Enabled ||
+		len(schedule.Days) != 5 || schedule.Days[0] != 1 || schedule.Days[4] != 5 ||
+		schedule.Start != "14:45" || schedule.End != "15:30" || schedule.Priority != 10 ||
+		schedule.LocationIntervalSeconds != 10 || schedule.SyncIntervalSeconds != 30 || schedule.Version != 1 {
+		t.Fatalf("created schedule = %#v", schedule)
+	}
+
+	request = httptest.NewRequest(http.MethodGet, "/api/admin/devices/device-1/schedules", nil)
+	request.Header.Set("Authorization", "Bearer admin-secret")
+	recorder = httptest.NewRecorder()
+	server.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("list status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	var listed struct {
+		Schedules []domain.Schedule `json:"schedules"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &listed); err != nil {
+		t.Fatal(err)
+	}
+	if len(listed.Schedules) != 1 || listed.Schedules[0].ID != schedule.ID ||
+		listed.Schedules[0].Start != "14:45" || listed.Schedules[0].End != "15:30" {
+		t.Fatalf("listed schedules = %#v", listed.Schedules)
+	}
+
+	updateBody := `{"name":"School pickup","enabled":true,"days":[1,2,3,4,5],"start":"14:45","end":"15:30","priority":10,"location_interval_seconds":15,"sync_interval_seconds":45}`
+	request = httptest.NewRequest(http.MethodPut, "/api/admin/devices/device-1/schedules/"+schedule.ID, strings.NewReader(updateBody))
+	request.Header.Set("Authorization", "Bearer admin-secret")
+	recorder = httptest.NewRecorder()
+	server.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("update status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	var updated struct {
+		Schedule domain.Schedule `json:"schedule"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &updated); err != nil {
+		t.Fatal(err)
+	}
+	if updated.Schedule.LocationIntervalSeconds != 15 || updated.Schedule.SyncIntervalSeconds != 45 ||
+		updated.Schedule.Version != 2 {
+		t.Fatalf("updated schedule = %#v", updated.Schedule)
+	}
+
+	request = httptest.NewRequest(http.MethodDelete, "/api/admin/devices/device-1/schedules/"+schedule.ID, nil)
+	request.Header.Set("Authorization", "Bearer admin-secret")
+	recorder = httptest.NewRecorder()
+	server.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusOK || len(repo.schedules) != 0 {
+		t.Fatalf("delete status = %d, body = %s, schedules = %#v", recorder.Code, recorder.Body.String(), repo.schedules)
+	}
+
+	validationCases := []struct {
+		name string
+		body string
+	}{
+		{"empty days", `{"name":"Bad schedule","enabled":true,"days":[],"start":"14:45","end":"15:30","priority":10,"location_interval_seconds":10,"sync_interval_seconds":30}`},
+		{"start equals end", `{"name":"Bad schedule","enabled":true,"days":[1],"start":"14:45","end":"14:45","priority":10,"location_interval_seconds":10,"sync_interval_seconds":30}`},
+		{"location interval below range", `{"name":"Bad schedule","enabled":true,"days":[1],"start":"14:45","end":"15:30","priority":10,"location_interval_seconds":0,"sync_interval_seconds":30}`},
+		{"location interval above range", `{"name":"Bad schedule","enabled":true,"days":[1],"start":"14:45","end":"15:30","priority":10,"location_interval_seconds":86401,"sync_interval_seconds":30}`},
+		{"sync interval below range", `{"name":"Bad schedule","enabled":true,"days":[1],"start":"14:45","end":"15:30","priority":10,"location_interval_seconds":10,"sync_interval_seconds":0}`},
+		{"sync interval above range", `{"name":"Bad schedule","enabled":true,"days":[1],"start":"14:45","end":"15:30","priority":10,"location_interval_seconds":10,"sync_interval_seconds":86401}`},
+		{"priority below range", `{"name":"Bad schedule","enabled":true,"days":[1],"start":"14:45","end":"15:30","priority":-1,"location_interval_seconds":10,"sync_interval_seconds":30}`},
+		{"priority above range", `{"name":"Bad schedule","enabled":true,"days":[1],"start":"14:45","end":"15:30","priority":1001,"location_interval_seconds":10,"sync_interval_seconds":30}`},
+	}
+	for _, test := range validationCases {
+		t.Run(test.name, func(t *testing.T) {
+			request := httptest.NewRequest(http.MethodPost, "/api/admin/devices/device-1/schedules", strings.NewReader(test.body))
+			request.Header.Set("Authorization", "Bearer admin-secret")
+			recorder := httptest.NewRecorder()
+			server.ServeHTTP(recorder, request)
+			if recorder.Code != http.StatusBadRequest {
+				t.Fatalf("status = %d, want %d, body = %s", recorder.Code, http.StatusBadRequest, recorder.Body.String())
+			}
+		})
+	}
+	if len(repo.schedules) != 0 {
+		t.Fatalf("invalid schedules were stored: %#v", repo.schedules)
 	}
 }
 

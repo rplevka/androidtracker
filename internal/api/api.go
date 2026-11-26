@@ -74,6 +74,10 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/admin/enrollment-qr", s.adminAuth(s.createEnrollmentQR))
 	s.mux.HandleFunc("POST /api/admin/devices/{id}/revoke", s.adminAuth(s.revokeDevice))
 	s.mux.HandleFunc("PATCH /api/admin/devices/{id}/config", s.adminAuth(s.updateConfig))
+	s.mux.HandleFunc("GET /api/admin/devices/{id}/schedules", s.userAuth(s.listSchedules))
+	s.mux.HandleFunc("POST /api/admin/devices/{id}/schedules", s.adminAuth(s.createSchedule))
+	s.mux.HandleFunc("PUT /api/admin/devices/{id}/schedules/{scheduleID}", s.adminAuth(s.updateSchedule))
+	s.mux.HandleFunc("DELETE /api/admin/devices/{id}/schedules/{scheduleID}", s.adminAuth(s.deleteSchedule))
 	s.mux.HandleFunc("GET /api/admin/devices/{id}/locations", s.userAuth(s.locationHistory))
 	s.mux.HandleFunc("GET /api/admin/devices/{id}/telemetry", s.userAuth(s.telemetryHistory))
 	s.mux.HandleFunc("GET /api/admin/devices/{id}/zone-events", s.userAuth(s.zoneEventsHistory))
@@ -930,6 +934,147 @@ func validateConfig(config domain.Config) error {
 		return errInvalidConfig
 	}
 	return nil
+}
+
+func (s *Server) listSchedules(w http.ResponseWriter, r *http.Request) {
+	schedules, err := s.repo.ListSchedules(r.Context(), r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "device not found")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not load schedules")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"schedules": schedules})
+}
+
+func (s *Server) createSchedule(w http.ResponseWriter, r *http.Request) {
+	var input domain.ScheduleInput
+	if !decodeJSON(w, r, &input) {
+		return
+	}
+	if err := normalizeScheduleInput(&input); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	id, err := randomToken(16)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not create schedule")
+		return
+	}
+	schedule, err := s.repo.CreateSchedule(r.Context(), id, r.PathValue("id"), input)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "device not found")
+		return
+	}
+	if errors.Is(err, store.ErrDuplicate) {
+		writeError(w, http.StatusConflict, "a schedule with that ID already exists")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not create schedule")
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"schedule": schedule})
+}
+
+func (s *Server) updateSchedule(w http.ResponseWriter, r *http.Request) {
+	var input domain.ScheduleInput
+	if !decodeJSON(w, r, &input) {
+		return
+	}
+	if err := normalizeScheduleInput(&input); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	schedule, err := s.repo.UpdateSchedule(r.Context(), r.PathValue("id"), r.PathValue("scheduleID"), input)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "device or schedule not found")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not update schedule")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"schedule": schedule})
+}
+
+func (s *Server) deleteSchedule(w http.ResponseWriter, r *http.Request) {
+	err := s.repo.DeleteSchedule(r.Context(), r.PathValue("id"), r.PathValue("scheduleID"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "device or schedule not found")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not delete schedule")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
+const (
+	scheduleMaxIntervalSeconds = 86400
+	scheduleMaxPriority        = 1000
+)
+
+func normalizeScheduleInput(input *domain.ScheduleInput) error {
+	input.Name = strings.TrimSpace(input.Name)
+	if len(input.Name) < 1 || len(input.Name) > 80 {
+		return errors.New("schedule name must contain 1 to 80 characters")
+	}
+	if len(input.Days) == 0 {
+		return errors.New("schedule days must not be empty")
+	}
+	seen := make(map[int]struct{}, len(input.Days))
+	for _, day := range input.Days {
+		if day < 1 || day > 7 {
+			return errors.New("schedule days must be between 1 and 7")
+		}
+		if _, exists := seen[day]; exists {
+			return errors.New("schedule days must be unique")
+		}
+		seen[day] = struct{}{}
+	}
+	start, err := parseScheduleClock(input.Start)
+	if err != nil {
+		return err
+	}
+	end, err := parseScheduleClock(input.End)
+	if err != nil {
+		return err
+	}
+	if start == end {
+		return errors.New("schedule start and end must differ")
+	}
+	if input.LocationIntervalSeconds < 1 || input.LocationIntervalSeconds > scheduleMaxIntervalSeconds ||
+		input.SyncIntervalSeconds < 1 || input.SyncIntervalSeconds > scheduleMaxIntervalSeconds {
+		return errors.New("schedule intervals must be between 1 and 86400 seconds")
+	}
+	if input.Priority < 0 || input.Priority > scheduleMaxPriority {
+		return errors.New("schedule priority must be between 0 and 1000")
+	}
+	return nil
+}
+
+func parseScheduleClock(value string) (int, error) {
+	if len(value) != 5 || value[2] != ':' {
+		return 0, errors.New("schedule time must use HH:MM")
+	}
+	for _, index := range []int{0, 1, 3, 4} {
+		if value[index] < '0' || value[index] > '9' {
+			return 0, errors.New("schedule time must use HH:MM")
+		}
+	}
+	hour, err := strconv.Atoi(value[:2])
+	if err != nil || hour > 23 {
+		return 0, errors.New("schedule time must use HH:MM")
+	}
+	minute, err := strconv.Atoi(value[3:])
+	if err != nil || minute > 59 {
+		return 0, errors.New("schedule time must use HH:MM")
+	}
+	return hour*60 + minute, nil
 }
 
 func (s *Server) deleteDevice(w http.ResponseWriter, r *http.Request) {

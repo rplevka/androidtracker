@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"math"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -1041,6 +1042,222 @@ func (p *Postgres) DeleteZone(ctx context.Context, id string) ([]string, error) 
 		return nil, err
 	}
 	return deviceIDs, nil
+}
+
+func (p *Postgres) ListSchedules(ctx context.Context, deviceID string) ([]domain.Schedule, error) {
+	var exists bool
+	if err := p.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM devices WHERE id = $1)`, deviceID).Scan(&exists); err != nil {
+		return nil, err
+	}
+	if !exists {
+		return nil, ErrNotFound
+	}
+	rows, err := p.pool.Query(ctx, `
+		SELECT id, name, enabled, days, start_minute, end_minute, priority,
+			location_interval_seconds, sync_interval_seconds, version, created_at, updated_at
+		FROM device_schedules
+		WHERE device_id = $1
+		ORDER BY priority DESC, start_minute, id`, deviceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	schedules := make([]domain.Schedule, 0)
+	for rows.Next() {
+		schedule, err := scanSchedule(rows)
+		if err != nil {
+			return nil, err
+		}
+		schedules = append(schedules, schedule)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return schedules, nil
+}
+
+func (p *Postgres) CreateSchedule(ctx context.Context, id, deviceID string, input domain.ScheduleInput) (domain.Schedule, error) {
+	startMinute, endMinute, days, err := prepareSchedule(&input)
+	if err != nil {
+		return domain.Schedule{}, err
+	}
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return domain.Schedule{}, err
+	}
+	defer tx.Rollback(ctx)
+	if err := incrementDeviceConfigVersion(ctx, tx, deviceID); err != nil {
+		return domain.Schedule{}, err
+	}
+	schedule, err := scanSchedule(tx.QueryRow(ctx, `
+		INSERT INTO device_schedules (id, device_id, name, enabled, days, start_minute, end_minute,
+			priority, location_interval_seconds, sync_interval_seconds)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		RETURNING id, name, enabled, days, start_minute, end_minute, priority,
+			location_interval_seconds, sync_interval_seconds, version, created_at, updated_at`,
+		id, deviceID, input.Name, input.Enabled, days, startMinute, endMinute,
+		input.Priority, input.LocationIntervalSeconds, input.SyncIntervalSeconds))
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return domain.Schedule{}, ErrDuplicate
+		}
+		return domain.Schedule{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return domain.Schedule{}, err
+	}
+	return schedule, nil
+}
+
+func (p *Postgres) UpdateSchedule(ctx context.Context, deviceID, scheduleID string, input domain.ScheduleInput) (domain.Schedule, error) {
+	startMinute, endMinute, days, err := prepareSchedule(&input)
+	if err != nil {
+		return domain.Schedule{}, err
+	}
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return domain.Schedule{}, err
+	}
+	defer tx.Rollback(ctx)
+	if err := incrementDeviceConfigVersion(ctx, tx, deviceID); err != nil {
+		return domain.Schedule{}, err
+	}
+	schedule, err := scanSchedule(tx.QueryRow(ctx, `
+		UPDATE device_schedules SET name = $3, enabled = $4, days = $5, start_minute = $6,
+			end_minute = $7, priority = $8, location_interval_seconds = $9, sync_interval_seconds = $10,
+			version = version + 1, updated_at = now()
+		WHERE id = $1 AND device_id = $2
+		RETURNING id, name, enabled, days, start_minute, end_minute, priority,
+			location_interval_seconds, sync_interval_seconds, version, created_at, updated_at`,
+		scheduleID, deviceID, input.Name, input.Enabled, days, startMinute, endMinute,
+		input.Priority, input.LocationIntervalSeconds, input.SyncIntervalSeconds))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.Schedule{}, ErrNotFound
+	}
+	if err != nil {
+		return domain.Schedule{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return domain.Schedule{}, err
+	}
+	return schedule, nil
+}
+
+func (p *Postgres) DeleteSchedule(ctx context.Context, deviceID, scheduleID string) error {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if err := incrementDeviceConfigVersion(ctx, tx, deviceID); err != nil {
+		return err
+	}
+	result, err := tx.Exec(ctx, `DELETE FROM device_schedules WHERE id = $1 AND device_id = $2`,
+		scheduleID, deviceID)
+	if err != nil {
+		return err
+	}
+	if result.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return tx.Commit(ctx)
+}
+
+func incrementDeviceConfigVersion(ctx context.Context, tx pgx.Tx, deviceID string) error {
+	result, err := tx.Exec(ctx, `UPDATE devices SET config_version = config_version + 1,
+		updated_at = now() WHERE id = $1`, deviceID)
+	if err != nil {
+		return err
+	}
+	if result.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func prepareSchedule(input *domain.ScheduleInput) (int, int, []int16, error) {
+	input.Name = strings.TrimSpace(input.Name)
+	if len(input.Name) < 1 || len(input.Name) > 80 {
+		return 0, 0, nil, errors.New("schedule name must contain 1 to 80 characters")
+	}
+	if len(input.Days) == 0 {
+		return 0, 0, nil, errors.New("schedule days must not be empty")
+	}
+	seen := make(map[int]struct{}, len(input.Days))
+	days := make([]int16, len(input.Days))
+	for index, day := range input.Days {
+		if day < 1 || day > 7 {
+			return 0, 0, nil, errors.New("schedule days must be between 1 and 7")
+		}
+		if _, exists := seen[day]; exists {
+			return 0, 0, nil, errors.New("schedule days must be unique")
+		}
+		seen[day] = struct{}{}
+		days[index] = int16(day)
+	}
+	startMinute, err := parseScheduleClock(input.Start)
+	if err != nil {
+		return 0, 0, nil, err
+	}
+	endMinute, err := parseScheduleClock(input.End)
+	if err != nil {
+		return 0, 0, nil, err
+	}
+	if startMinute == endMinute {
+		return 0, 0, nil, errors.New("schedule start and end must differ")
+	}
+	if input.LocationIntervalSeconds < 1 || input.LocationIntervalSeconds > 86400 ||
+		input.SyncIntervalSeconds < 1 || input.SyncIntervalSeconds > 86400 {
+		return 0, 0, nil, errors.New("schedule intervals must be between 1 and 86400 seconds")
+	}
+	if input.Priority < 0 || input.Priority > 1000 {
+		return 0, 0, nil, errors.New("schedule priority must be between 0 and 1000")
+	}
+	return startMinute, endMinute, days, nil
+}
+
+func parseScheduleClock(value string) (int, error) {
+	if len(value) != 5 || value[2] != ':' {
+		return 0, errors.New("schedule time must use HH:MM")
+	}
+	for _, index := range []int{0, 1, 3, 4} {
+		if value[index] < '0' || value[index] > '9' {
+			return 0, errors.New("schedule time must use HH:MM")
+		}
+	}
+	hour, err := strconv.Atoi(value[:2])
+	if err != nil || hour > 23 {
+		return 0, errors.New("schedule time must use HH:MM")
+	}
+	minute, err := strconv.Atoi(value[3:])
+	if err != nil || minute > 59 {
+		return 0, errors.New("schedule time must use HH:MM")
+	}
+	return hour*60 + minute, nil
+}
+
+func formatScheduleClock(minutes int) string {
+	return fmt.Sprintf("%02d:%02d", minutes/60, minutes%60)
+}
+
+func scanSchedule(row rowScanner) (domain.Schedule, error) {
+	var schedule domain.Schedule
+	var days []int16
+	var startMinute, endMinute int16
+	if err := row.Scan(&schedule.ID, &schedule.Name, &schedule.Enabled, &days, &startMinute, &endMinute,
+		&schedule.Priority, &schedule.LocationIntervalSeconds, &schedule.SyncIntervalSeconds,
+		&schedule.Version, &schedule.CreatedAt, &schedule.UpdatedAt); err != nil {
+		return domain.Schedule{}, err
+	}
+	schedule.Days = make([]int, len(days))
+	for index, day := range days {
+		schedule.Days[index] = int(day)
+	}
+	sort.Ints(schedule.Days)
+	schedule.Start = formatScheduleClock(int(startMinute))
+	schedule.End = formatScheduleClock(int(endMinute))
+	return schedule, nil
 }
 
 func (p *Postgres) ListDeviceZones(ctx context.Context, deviceID string, withGeometry bool) ([]domain.Zone, error) {

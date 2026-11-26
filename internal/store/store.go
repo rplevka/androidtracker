@@ -31,6 +31,10 @@ type Repository interface {
 	UpdateZone(context.Context, string, domain.ZonePatch) (domain.Zone, []string, error)
 	DeleteZone(context.Context, string) ([]string, error)
 	ListDeviceZones(context.Context, string, bool) ([]domain.Zone, error)
+	ListSchedules(context.Context, string) ([]domain.Schedule, error)
+	CreateSchedule(context.Context, string, string, domain.ScheduleInput) (domain.Schedule, error)
+	UpdateSchedule(context.Context, string, string, domain.ScheduleInput) (domain.Schedule, error)
+	DeleteSchedule(context.Context, string, string) error
 	ZoneEventsHistory(context.Context, string, time.Time, time.Time, int) ([]domain.ZoneEvent, error)
 	AcknowledgeZones(context.Context, string, string) error
 	ListDevices(context.Context) ([]domain.Device, error)
