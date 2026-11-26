@@ -436,8 +436,10 @@ git commit -m "feat: expose policy in device config"
 **Files:**
 - Modify: `internal/mqtt/manager.go`
 - Modify: `internal/mqtt/discovery.go`
+- Modify: `internal/api/api.go` (exported `SetOverride`/`ClearOverride` controller methods used by both HTTP and MQTT)
 - Test: `internal/mqtt/manager_test.go`
 - Test: `internal/mqtt/discovery_test.go`
+- Test: `internal/api/api_test.go` (if the refactor changes handler behavior)
 
 **Interfaces:**
 - Produces topics `OverrideSet` and `OverrideClear` from `TopicsFor`.
@@ -467,6 +469,7 @@ Expected: FAIL.
 - Replace `commandTopics map[string]string` with a map of topic → `{deviceID, kind}` or add a second map.
 - Subscribe in `subscribeCommands`.
 - Decode override payloads with `DisallowUnknownFields`.
+- Add exported `func (s *Server) SetOverride(ctx, deviceID string, override domain.ManualOverride) (domain.Device, error)` and `ClearOverride(...)` to `api.Server`; validate `override_until` is in the future and at most 4 h ahead, then call the repository. Make the HTTP override handlers use these methods so MQTT and HTTP share the validation.
 - For `override/set`, compute `override_until` from `ttl_seconds` or parse the supplied timestamp; cap at 4 h.
 - For `override/clear`, call `ClearOverride`.
 - Publish config after each successful command.
