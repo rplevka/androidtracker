@@ -13,3 +13,4 @@ android/**/build/
 android/.kotlin/
 
 .worktrees/
+.superpowers/
