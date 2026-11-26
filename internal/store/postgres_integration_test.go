@@ -141,12 +141,25 @@ func TestPostgresPostGISRoundTrip(t *testing.T) {
 	telemetrySync := int64(150)
 	screenOn, deviceLocked, deviceIdle, powerSave, gpsEnabled := false, true, true, false, true
 	standbyBucket, networkType := "rare", "wifi"
+	policySource, activeScheduleID, activeZoneID := "schedule", "schedule-1", "zone-1"
+	effectiveLocation, effectiveSync := 10, 30
+	insideAllowedArea, safetyCapApplied := true, false
+	manualOverrideUntil := telemetryRecordedAt.Add(15 * time.Minute)
+	nextPolicyChangeAt := telemetryRecordedAt.Add(30 * time.Minute)
+	nextPolicyChangeReason := "schedule_end"
+	policyCapabilities := []string{"schedules", "zones_v2", "manual_override"}
 	if err := repository.RecordTelemetry(ctx, id, domain.Telemetry{
 		RecordedAt: telemetryRecordedAt, BatteryPercent: &telemetryBattery, Charging: &chargingHeartbeat,
 		ScreenOn: &screenOn, DeviceLocked: &deviceLocked, DeviceIdle: &deviceIdle,
 		PowerSaveMode: &powerSave, StandbyBucket: &standbyBucket, NetworkType: &networkType,
 		GPSEnabled: &gpsEnabled, BatteryTemperatureC: &telemetryTemp, WakeDelaySeconds: &telemetryWake,
 		SyncDurationMS: &telemetrySync, QueueSize: &telemetryQueue, ConfigVersion: &clientConfigVersion,
+		EffectivePolicySource: &policySource, EffectiveLocationIntervalSeconds: &effectiveLocation,
+		EffectiveSyncIntervalSeconds: &effectiveSync, ActiveScheduleID: &activeScheduleID,
+		ActiveZoneID: &activeZoneID, InsideAllowedArea: &insideAllowedArea,
+		SafetyCapApplied: &safetyCapApplied, ManualOverrideUntil: &manualOverrideUntil,
+		NextPolicyChangeAt: &nextPolicyChangeAt, NextPolicyChangeReason: &nextPolicyChangeReason,
+		PolicyCapabilities: policyCapabilities,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -158,6 +171,25 @@ func TestPostgresPostGISRoundTrip(t *testing.T) {
 	if len(telemetryHistory) != 1 || telemetryHistory[0].ScreenOn == nil || *telemetryHistory[0].ScreenOn ||
 		telemetryHistory[0].WakeDelaySeconds == nil || *telemetryHistory[0].WakeDelaySeconds != telemetryWake {
 		t.Fatalf("telemetry round trip failed: %#v", telemetryHistory)
+	}
+	gotTelemetry := telemetryHistory[0]
+	if gotTelemetry.EffectivePolicySource == nil || *gotTelemetry.EffectivePolicySource != policySource ||
+		gotTelemetry.EffectiveLocationIntervalSeconds == nil || *gotTelemetry.EffectiveLocationIntervalSeconds != effectiveLocation ||
+		gotTelemetry.EffectiveSyncIntervalSeconds == nil || *gotTelemetry.EffectiveSyncIntervalSeconds != effectiveSync ||
+		gotTelemetry.ActiveScheduleID == nil || *gotTelemetry.ActiveScheduleID != activeScheduleID ||
+		gotTelemetry.ActiveZoneID == nil || *gotTelemetry.ActiveZoneID != activeZoneID ||
+		gotTelemetry.InsideAllowedArea == nil || *gotTelemetry.InsideAllowedArea != insideAllowedArea ||
+		gotTelemetry.SafetyCapApplied == nil || *gotTelemetry.SafetyCapApplied != safetyCapApplied ||
+		gotTelemetry.ManualOverrideUntil == nil || !gotTelemetry.ManualOverrideUntil.Equal(manualOverrideUntil) ||
+		gotTelemetry.NextPolicyChangeAt == nil || !gotTelemetry.NextPolicyChangeAt.Equal(nextPolicyChangeAt) ||
+		gotTelemetry.NextPolicyChangeReason == nil || *gotTelemetry.NextPolicyChangeReason != nextPolicyChangeReason ||
+		len(gotTelemetry.PolicyCapabilities) != len(policyCapabilities) {
+		t.Fatalf("telemetry policy round trip failed: %#v", gotTelemetry)
+	}
+	for index, capability := range policyCapabilities {
+		if gotTelemetry.PolicyCapabilities[index] != capability {
+			t.Fatalf("telemetry policy capabilities = %#v, want %#v", gotTelemetry.PolicyCapabilities, policyCapabilities)
+		}
 	}
 
 	point := domain.Location{ID: "fix-1", Latitude: 51.5, Longitude: -0.12,

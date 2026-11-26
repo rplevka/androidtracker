@@ -349,7 +349,20 @@ type Telemetry struct {
 	SyncDurationMS      *int64    `json:"sync_duration_ms,omitempty"`
 	QueueSize           *int      `json:"queue_size,omitempty"`
 	ConfigVersion       *int64    `json:"config_version,omitempty"`
-	ReceivedAt          time.Time `json:"received_at,omitempty"`
+
+	EffectivePolicySource            *string    `json:"effective_policy_source,omitempty"`
+	EffectiveLocationIntervalSeconds *int       `json:"effective_location_interval_seconds,omitempty"`
+	EffectiveSyncIntervalSeconds     *int       `json:"effective_sync_interval_seconds,omitempty"`
+	ActiveScheduleID                 *string    `json:"active_schedule_id,omitempty"`
+	ActiveZoneID                     *string    `json:"active_zone_id,omitempty"`
+	InsideAllowedArea                *bool      `json:"inside_allowed_area,omitempty"`
+	SafetyCapApplied                 *bool      `json:"safety_cap_applied,omitempty"`
+	ManualOverrideUntil              *time.Time `json:"manual_override_until,omitempty"`
+	NextPolicyChangeAt               *time.Time `json:"next_policy_change_at,omitempty"`
+	NextPolicyChangeReason           *string    `json:"next_policy_change_reason,omitempty"`
+	PolicyCapabilities               []string   `json:"policy_capabilities,omitempty"`
+
+	ReceivedAt time.Time `json:"received_at,omitempty"`
 }
 
 type Device struct {

@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/roman/kidstracker/internal/buildinfo"
 	"github.com/roman/kidstracker/internal/domain"
@@ -384,6 +385,24 @@ func (s *Server) acknowledgeConfig(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"applied": applied})
 }
 
+const (
+	telemetryMaxIntervalSeconds          = 86400
+	telemetryMaxPolicyChangeReasonLength = 64
+)
+
+func validEffectivePolicySource(source string) bool {
+	switch source {
+	case "manual", "zone_boost", "schedule", "zone_steady", "base":
+		return true
+	default:
+		return false
+	}
+}
+
+func validTelemetryInterval(value int) bool {
+	return value >= 1 && value <= telemetryMaxIntervalSeconds
+}
+
 func validateTelemetry(telemetry domain.Telemetry) error {
 	now := time.Now()
 	if telemetry.RecordedAt.After(now.Add(5*time.Minute)) || telemetry.RecordedAt.Before(now.Add(-365*24*time.Hour)) {
@@ -412,6 +431,25 @@ func validateTelemetry(telemetry domain.Telemetry) error {
 	}
 	if telemetry.StandbyBucket != nil && len(*telemetry.StandbyBucket) > 64 {
 		return errors.New("invalid telemetry standby bucket")
+	}
+	if telemetry.EffectivePolicySource != nil && !validEffectivePolicySource(*telemetry.EffectivePolicySource) {
+		return errors.New("invalid telemetry effective policy source")
+	}
+	if telemetry.EffectiveLocationIntervalSeconds != nil && !validTelemetryInterval(*telemetry.EffectiveLocationIntervalSeconds) {
+		return errors.New("invalid telemetry effective location interval")
+	}
+	if telemetry.EffectiveSyncIntervalSeconds != nil && !validTelemetryInterval(*telemetry.EffectiveSyncIntervalSeconds) {
+		return errors.New("invalid telemetry effective sync interval")
+	}
+	if telemetry.ManualOverrideUntil != nil && telemetry.ManualOverrideUntil.IsZero() {
+		return errors.New("invalid telemetry manual override deadline")
+	}
+	if telemetry.NextPolicyChangeAt != nil && telemetry.NextPolicyChangeAt.IsZero() {
+		return errors.New("invalid telemetry next policy change timestamp")
+	}
+	if telemetry.NextPolicyChangeReason != nil &&
+		utf8.RuneCountInString(*telemetry.NextPolicyChangeReason) > telemetryMaxPolicyChangeReasonLength {
+		return errors.New("invalid telemetry next policy change reason")
 	}
 	return nil
 }

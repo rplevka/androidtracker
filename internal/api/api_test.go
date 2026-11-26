@@ -650,6 +650,112 @@ func TestTelemetryRejectsInvalidValues(t *testing.T) {
 	}
 }
 
+func TestTelemetryAcceptsPolicyFields(t *testing.T) {
+	repo := &fakeRepository{config: domain.DefaultConfig()}
+	server := New(repo, "admin-secret")
+	recordedAt := time.Now().UTC().Truncate(time.Second)
+	overrideUntil := recordedAt.Add(15 * time.Minute)
+	nextChange := recordedAt.Add(30 * time.Minute)
+	body := `{"version":1,"telemetry":{` +
+		`"recorded_at":"` + recordedAt.Format(time.RFC3339) + `",` +
+		`"effective_policy_source":"schedule",` +
+		`"effective_location_interval_seconds":10,` +
+		`"effective_sync_interval_seconds":30,` +
+		`"active_schedule_id":"schedule-1",` +
+		`"active_zone_id":"zone-1",` +
+		`"inside_allowed_area":true,` +
+		`"safety_cap_applied":false,` +
+		`"manual_override_until":"` + overrideUntil.Format(time.RFC3339) + `",` +
+		`"next_policy_change_at":"` + nextChange.Format(time.RFC3339) + `",` +
+		`"next_policy_change_reason":"schedule_end",` +
+		`"policy_capabilities":["schedules","zones_v2","manual_override"]` +
+		`}}`
+	request := httptest.NewRequest(http.MethodPost, "/v1/config/ack", strings.NewReader(body))
+	request.Header.Set("Authorization", "Bearer device-token")
+	recorder := httptest.NewRecorder()
+	server.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	if len(repo.telemetry) != 1 {
+		t.Fatalf("telemetry records = %d, want 1", len(repo.telemetry))
+	}
+	got := repo.telemetry[0]
+	if got.EffectivePolicySource == nil || *got.EffectivePolicySource != "schedule" {
+		t.Fatalf("effective policy source = %v", got.EffectivePolicySource)
+	}
+	if got.EffectiveLocationIntervalSeconds == nil || *got.EffectiveLocationIntervalSeconds != 10 {
+		t.Fatalf("effective location interval = %v", got.EffectiveLocationIntervalSeconds)
+	}
+	if got.EffectiveSyncIntervalSeconds == nil || *got.EffectiveSyncIntervalSeconds != 30 {
+		t.Fatalf("effective sync interval = %v", got.EffectiveSyncIntervalSeconds)
+	}
+	if got.ActiveScheduleID == nil || *got.ActiveScheduleID != "schedule-1" {
+		t.Fatalf("active schedule id = %v", got.ActiveScheduleID)
+	}
+	if got.ActiveZoneID == nil || *got.ActiveZoneID != "zone-1" {
+		t.Fatalf("active zone id = %v", got.ActiveZoneID)
+	}
+	if got.InsideAllowedArea == nil || !*got.InsideAllowedArea {
+		t.Fatalf("inside allowed area = %v", got.InsideAllowedArea)
+	}
+	if got.SafetyCapApplied == nil || *got.SafetyCapApplied {
+		t.Fatalf("safety cap applied = %v", got.SafetyCapApplied)
+	}
+	if got.ManualOverrideUntil == nil || !got.ManualOverrideUntil.Equal(overrideUntil) {
+		t.Fatalf("manual override until = %v, want %v", got.ManualOverrideUntil, overrideUntil)
+	}
+	if got.NextPolicyChangeAt == nil || !got.NextPolicyChangeAt.Equal(nextChange) {
+		t.Fatalf("next policy change at = %v, want %v", got.NextPolicyChangeAt, nextChange)
+	}
+	if got.NextPolicyChangeReason == nil || *got.NextPolicyChangeReason != "schedule_end" {
+		t.Fatalf("next policy change reason = %v", got.NextPolicyChangeReason)
+	}
+	if !slices.Equal(got.PolicyCapabilities, []string{"schedules", "zones_v2", "manual_override"}) {
+		t.Fatalf("policy capabilities = %#v", got.PolicyCapabilities)
+	}
+}
+
+func TestTelemetryRejectsInvalidPolicySource(t *testing.T) {
+	server := New(&fakeRepository{}, "admin-secret")
+	body := `{"version":1,"telemetry":{"recorded_at":"` + time.Now().UTC().Format(time.RFC3339) +
+		`","effective_policy_source":"unknown"}}`
+	request := httptest.NewRequest(http.MethodPost, "/v1/config/ack", strings.NewReader(body))
+	request.Header.Set("Authorization", "Bearer device-token")
+	recorder := httptest.NewRecorder()
+	server.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusBadRequest)
+	}
+}
+
+func TestTelemetryRejectsInvalidPolicyFields(t *testing.T) {
+	recordedAt := time.Now().UTC().Format(time.RFC3339)
+	cases := []struct {
+		name  string
+		field string
+	}{
+		{name: "location interval below range", field: `"effective_location_interval_seconds":0`},
+		{name: "location interval above range", field: `"effective_location_interval_seconds":86401`},
+		{name: "sync interval below range", field: `"effective_sync_interval_seconds":0`},
+		{name: "sync interval above range", field: `"effective_sync_interval_seconds":86401`},
+		{name: "reason too long", field: `"next_policy_change_reason":"` + strings.Repeat("a", 65) + `"`},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			server := New(&fakeRepository{}, "admin-secret")
+			body := `{"version":1,"telemetry":{"recorded_at":"` + recordedAt + `",` + testCase.field + `}}`
+			request := httptest.NewRequest(http.MethodPost, "/v1/config/ack", strings.NewReader(body))
+			request.Header.Set("Authorization", "Bearer device-token")
+			recorder := httptest.NewRecorder()
+			server.ServeHTTP(recorder, request)
+			if recorder.Code != http.StatusBadRequest {
+				t.Fatalf("status = %d, want %d", recorder.Code, http.StatusBadRequest)
+			}
+		})
+	}
+}
+
 func TestAdminCanReadTelemetryHistory(t *testing.T) {
 	battery := 61
 	screenOn := false
