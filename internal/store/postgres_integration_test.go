@@ -828,3 +828,139 @@ func TestPostgresPolicySettingsRoundTrip(t *testing.T) {
 		t.Fatalf("missing device zone states error = %v, want %v", err, ErrNotFound)
 	}
 }
+
+func TestPostgresDevicePolicyHydration(t *testing.T) {
+	connectionString := os.Getenv("DATABASE_URL")
+	if connectionString == "" {
+		t.Skip("DATABASE_URL is not set")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	repository, err := Open(ctx, connectionString)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repository.Close()
+	if err := repository.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	deviceID := fmt.Sprintf("hydration-device-%d", time.Now().UnixNano())
+	codeSum := sha256.Sum256([]byte("hydration-enrollment-" + deviceID))
+	tokenSum := sha256.Sum256([]byte("hydration-token-" + deviceID))
+	codeHash, tokenHash := hex.EncodeToString(codeSum[:]), hex.EncodeToString(tokenSum[:])
+	if _, err := repository.CreateDevice(ctx, deviceID, "Hydration test", codeHash, domain.DefaultConfig()); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = repository.DeleteDevice(context.Background(), deviceID) }()
+	if _, err := repository.Enroll(ctx, codeHash, tokenHash); err != nil {
+		t.Fatal(err)
+	}
+
+	scheduleID := fmt.Sprintf("hydration-schedule-%d", time.Now().UnixNano())
+	schedule, err := repository.CreateSchedule(ctx, scheduleID, deviceID, domain.ScheduleInput{
+		Name: "Morning", Enabled: true, Days: []int{1, 2, 3, 4, 5},
+		Start: "07:30", End: "08:15", Priority: 5,
+		LocationIntervalSeconds: 10, SyncIntervalSeconds: 30,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	safetyCap := domain.SafetyCap{Enabled: true, LocationIntervalSeconds: 45, SyncIntervalSeconds: 90}
+	if _, err := repository.UpdateSafetyCap(ctx, deviceID, safetyCap); err != nil {
+		t.Fatal(err)
+	}
+
+	until := time.Now().UTC().Add(30 * time.Minute).Truncate(time.Microsecond)
+	override := domain.ManualOverride{
+		LocationIntervalSeconds: 15, SyncIntervalSeconds: 25,
+		OverrideUntil: until, CreatedBy: "admin", Source: "web",
+	}
+	if _, err := repository.SetOverride(ctx, deviceID, override); err != nil {
+		t.Fatal(err)
+	}
+
+	assertHydrated := func(t *testing.T, source string, device domain.Device) {
+		t.Helper()
+		if device.ID != deviceID {
+			t.Fatalf("%s: device id = %q, want %q", source, device.ID, deviceID)
+		}
+		if len(device.Schedules) != 1 || device.Schedules[0].ID != schedule.ID ||
+			device.Schedules[0].Name != schedule.Name || device.Schedules[0].Start != schedule.Start ||
+			device.Schedules[0].End != schedule.End {
+			t.Fatalf("%s: schedules = %#v, want %#v", source, device.Schedules, schedule)
+		}
+		if device.SafetyCap != safetyCap {
+			t.Fatalf("%s: safety cap = %#v, want %#v", source, device.SafetyCap, safetyCap)
+		}
+		if device.ManualOverride == nil {
+			t.Fatalf("%s: manual override is missing", source)
+		}
+		if device.ManualOverride.LocationIntervalSeconds != override.LocationIntervalSeconds ||
+			device.ManualOverride.SyncIntervalSeconds != override.SyncIntervalSeconds ||
+			!device.ManualOverride.OverrideUntil.Equal(until) ||
+			device.ManualOverride.CreatedBy != override.CreatedBy ||
+			device.ManualOverride.Source != override.Source {
+			t.Fatalf("%s: manual override = %#v, want %#v", source, device.ManualOverride, override)
+		}
+	}
+	findDevice := func(devices []domain.Device) *domain.Device {
+		for index := range devices {
+			if devices[index].ID == deviceID {
+				return &devices[index]
+			}
+		}
+		return nil
+	}
+
+	device, err := repository.DeviceByToken(ctx, tokenHash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertHydrated(t, "DeviceByToken", device)
+
+	devices, err := repository.ListDevices(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed := findDevice(devices)
+	if listed == nil {
+		t.Fatalf("ListDevices did not return device %q", deviceID)
+	}
+	assertHydrated(t, "ListDevices", *listed)
+
+	updated, err := repository.UpdateConfig(ctx, deviceID, domain.DefaultConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertHydrated(t, "UpdateConfig", updated)
+
+	if _, err := repository.pool.Exec(ctx, `UPDATE device_overrides SET override_until = now() - interval '1 minute'
+		WHERE device_id = $1`, deviceID); err != nil {
+		t.Fatal(err)
+	}
+
+	device, err = repository.DeviceByToken(ctx, tokenHash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if device.ManualOverride != nil {
+		t.Fatalf("DeviceByToken returned an expired override: %#v", device.ManualOverride)
+	}
+	if len(device.Schedules) != 1 || device.SafetyCap != safetyCap {
+		t.Fatalf("DeviceByToken lost non-override policy after expiry: %#v", device)
+	}
+
+	devices, err = repository.ListDevices(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed = findDevice(devices)
+	if listed == nil {
+		t.Fatalf("ListDevices did not return device %q after override expiry", deviceID)
+	}
+	if listed.ManualOverride != nil {
+		t.Fatalf("ListDevices returned an expired override: %#v", listed.ManualOverride)
+	}
+}
