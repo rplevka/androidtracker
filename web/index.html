@@ -2415,7 +2415,10 @@
         </div>
         <p class="policy-note">The cap only shortens intervals. It is inactive when no allowed areas exist and is bypassed by manual override.</p>
       `;
-      document.querySelector('#policy-cap-save')?.addEventListener('click', async () => {
+      document.querySelector('#policy-cap-save')?.addEventListener('click', async event => {
+        const button = event.currentTarget;
+        if (button.disabled) return;
+        button.disabled = true;
         try {
           await api(`/api/admin/devices/${encodeURIComponent(policyDeviceId)}/policy/safety-cap`, {
             method: 'PUT',
@@ -2428,6 +2431,8 @@
           await loadPolicyData();
         } catch (error) {
           policyMessage(error.message, true);
+        } finally {
+          button.disabled = false;
         }
       });
     }
@@ -2513,6 +2518,9 @@
         sync_interval_seconds: sync,
         priority
       };
+      const saveButton = document.querySelector('#schedule-save');
+      if (saveButton.disabled) return;
+      saveButton.disabled = true;
       try {
         const path = editingScheduleId
           ? `/api/admin/devices/${encodeURIComponent(policyDeviceId)}/schedules/${encodeURIComponent(editingScheduleId)}`
@@ -2522,17 +2530,24 @@
         await loadPolicyData();
       } catch (error) {
         showDrawerError('schedule-error', error.message);
+      } finally {
+        saveButton.disabled = false;
       }
     }
 
     async function deleteSchedule() {
       if (!editingScheduleId || !window.confirm('Delete this schedule?')) return;
+      const deleteButton = document.querySelector('#schedule-delete');
+      if (deleteButton.disabled) return;
+      deleteButton.disabled = true;
       try {
         await api(`/api/admin/devices/${encodeURIComponent(policyDeviceId)}/schedules/${encodeURIComponent(editingScheduleId)}`, { method: 'DELETE' });
         closePolicyDrawers();
         await loadPolicyData();
       } catch (error) {
         showDrawerError('schedule-error', error.message);
+      } finally {
+        deleteButton.disabled = false;
       }
     }
 
@@ -2604,12 +2619,17 @@
           sync_interval_seconds: Number(document.querySelector('#zone-policy-exit-sync').value)
         }
       };
+      const saveButton = document.querySelector('#zone-policy-save');
+      if (saveButton.disabled) return;
+      saveButton.disabled = true;
       try {
         await api(`/api/admin/zones/${encodeURIComponent(editingZonePolicyId)}`, { method: 'PATCH', body: JSON.stringify(body) });
         closePolicyDrawers();
         await loadPolicyData();
       } catch (error) {
         showDrawerError('zone-policy-error', error.message);
+      } finally {
+        saveButton.disabled = false;
       }
     }
 
@@ -2648,6 +2668,9 @@
         showDrawerError('override-error', 'Override duration must be between 1 minute and 4 hours.');
         return;
       }
+      const saveButton = document.querySelector('#override-save');
+      if (saveButton.disabled) return;
+      saveButton.disabled = true;
       try {
         await api(`/api/admin/devices/${encodeURIComponent(policyDeviceId)}/override`, {
           method: 'POST',
@@ -2661,6 +2684,8 @@
         await loadPolicyData();
       } catch (error) {
         showDrawerError('override-error', error.message);
+      } finally {
+        saveButton.disabled = false;
       }
     }
 
