@@ -99,6 +99,88 @@ func (p ConfigPatch) Apply(current Config) Config {
 	return current
 }
 
+type Schedule struct {
+	ID                      string    `json:"id"`
+	Name                    string    `json:"name"`
+	Enabled                 bool      `json:"enabled"`
+	Days                    []int     `json:"days"`
+	Start                   string    `json:"start"`
+	End                     string    `json:"end"`
+	Priority                int       `json:"priority"`
+	LocationIntervalSeconds int       `json:"location_interval_seconds"`
+	SyncIntervalSeconds     int       `json:"sync_interval_seconds"`
+	Version                 int64     `json:"version"`
+	CreatedAt               time.Time `json:"created_at"`
+	UpdatedAt               time.Time `json:"updated_at"`
+}
+
+type ScheduleInput struct {
+	Name                    string `json:"name"`
+	Enabled                 bool   `json:"enabled"`
+	Days                    []int  `json:"days"`
+	Start                   string `json:"start"`
+	End                     string `json:"end"`
+	Priority                int    `json:"priority"`
+	LocationIntervalSeconds int    `json:"location_interval_seconds"`
+	SyncIntervalSeconds     int    `json:"sync_interval_seconds"`
+}
+
+type SafetyCap struct {
+	Enabled                 bool `json:"enabled"`
+	LocationIntervalSeconds int  `json:"location_interval_seconds"`
+	SyncIntervalSeconds     int  `json:"sync_interval_seconds"`
+}
+
+func DefaultSafetyCap() SafetyCap {
+	return SafetyCap{
+		Enabled:                 true,
+		LocationIntervalSeconds: 30,
+		SyncIntervalSeconds:     60,
+	}
+}
+
+type ManualOverride struct {
+	LocationIntervalSeconds int       `json:"location_interval_seconds"`
+	SyncIntervalSeconds     int       `json:"sync_interval_seconds"`
+	OverrideUntil           time.Time `json:"override_until"`
+	CreatedAt               time.Time `json:"created_at"`
+	CreatedBy               string    `json:"created_by"`
+	Source                  string    `json:"source"`
+}
+
+// ActiveAt reports whether the override is active at now. The override is
+// active strictly before OverrideUntil and inactive at the deadline.
+func (o ManualOverride) ActiveAt(now time.Time) bool {
+	return now.Before(o.OverrideUntil)
+}
+
+type DevicePolicy struct {
+	Schedules      []Schedule      `json:"schedules"`
+	SafetyCap      SafetyCap       `json:"safety_cap"`
+	ManualOverride *ManualOverride `json:"manual_override"`
+}
+
+type DeviceConfig struct {
+	Config
+	Schedules          []Schedule      `json:"schedules"`
+	SafetyCap          SafetyCap       `json:"safety_cap"`
+	ManualOverride     *ManualOverride `json:"manual_override"`
+	PolicyCapabilities []string        `json:"policy_capabilities"`
+}
+
+type ZoneSteadyState struct {
+	Mode                    string `json:"mode"`
+	LocationIntervalSeconds *int   `json:"location_interval_seconds"`
+	SyncIntervalSeconds     *int   `json:"sync_interval_seconds"`
+}
+
+type ZoneBoost struct {
+	Enabled                 bool `json:"boost_enabled"`
+	Seconds                 int  `json:"boost_seconds"`
+	LocationIntervalSeconds int  `json:"location_interval_seconds"`
+	SyncIntervalSeconds     int  `json:"sync_interval_seconds"`
+}
+
 const (
 	ZoneKindHome   = "home"
 	ZoneKindSchool = "school"
@@ -108,19 +190,24 @@ const (
 
 // Zone is a named polygon shared by any number of trackers.
 type Zone struct {
-	ID           string          `json:"id"`
-	Name         string          `json:"name"`
-	Kind         string          `json:"kind"`
-	Color        string          `json:"color"`
-	HysteresisM  float64         `json:"hysteresis_m"`
-	DwellSeconds int             `json:"dwell_seconds"`
-	Version      int64           `json:"version"`
-	Geometry     json.RawMessage `json:"geometry,omitempty"`
-	AreaM2       float64         `json:"area_m2,omitempty"`
-	Priority     int             `json:"priority,omitempty"`
-	DeviceIDs    []string        `json:"device_ids,omitempty"`
-	CreatedAt    time.Time       `json:"created_at"`
-	UpdatedAt    time.Time       `json:"updated_at"`
+	ID              string          `json:"id"`
+	Name            string          `json:"name"`
+	Kind            string          `json:"kind"`
+	Color           string          `json:"color"`
+	HysteresisM     float64         `json:"hysteresis_m"`
+	DwellSeconds    int             `json:"dwell_seconds"`
+	Version         int64           `json:"version"`
+	Geometry        json.RawMessage `json:"geometry,omitempty"`
+	AreaM2          float64         `json:"area_m2,omitempty"`
+	Priority        int             `json:"priority,omitempty"`
+	AllowedArea     bool            `json:"allowed_area"`
+	SteadyState     ZoneSteadyState `json:"steady_state"`
+	OnEnter         ZoneBoost       `json:"on_enter"`
+	OnExit          ZoneBoost       `json:"on_exit"`
+	CooldownSeconds int             `json:"cooldown_seconds"`
+	DeviceIDs       []string        `json:"device_ids,omitempty"`
+	CreatedAt       time.Time       `json:"created_at"`
+	UpdatedAt       time.Time       `json:"updated_at"`
 }
 
 type ZoneInput struct {
@@ -175,6 +262,14 @@ type ZoneState struct {
 	RecordedAt time.Time  `json:"recorded_at"`
 	AccuracyM  float64    `json:"accuracy_m"`
 	Source     *string    `json:"location_source,omitempty"`
+}
+
+type ZonePresence struct {
+	ZoneID      string     `json:"zone_id"`
+	State       string     `json:"state"`
+	Since       time.Time  `json:"since"`
+	LastEvent   string     `json:"last_event"`
+	LastEventAt *time.Time `json:"last_event_at,omitempty"`
 }
 
 func ValidZoneKind(kind string) bool {

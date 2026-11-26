@@ -1,6 +1,9 @@
 package domain
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestConfigPatchApplyHonorsExplicitFalseAndZeroValues(t *testing.T) {
 	current := DefaultConfig()
@@ -35,5 +38,23 @@ func TestConfigPatchApplyIgnoresVersion(t *testing.T) {
 	patched := ConfigPatch{Version: &version}.Apply(current)
 	if patched.Version != current.Version {
 		t.Fatalf("patch version should be ignored: %d", patched.Version)
+	}
+}
+
+func TestDefaultSafetyCap(t *testing.T) {
+	cap := DefaultSafetyCap()
+	if !cap.Enabled || cap.LocationIntervalSeconds != 30 || cap.SyncIntervalSeconds != 60 {
+		t.Fatalf("unexpected defaults: %#v", cap)
+	}
+}
+
+func TestManualOverrideActiveAt(t *testing.T) {
+	until := time.Date(2026, 11, 26, 14, 15, 0, 0, time.UTC)
+	override := ManualOverride{OverrideUntil: until}
+	if !override.ActiveAt(until.Add(-time.Second)) {
+		t.Fatal("override should be active before the deadline")
+	}
+	if override.ActiveAt(until) {
+		t.Fatal("override should be inactive at the deadline")
 	}
 }
