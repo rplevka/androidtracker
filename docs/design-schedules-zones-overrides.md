@@ -1,9 +1,10 @@
 # Schedules, geofence policies, and manual override
 
-Status: **Proposed — awaiting approval**  
+Status: **Implemented — awaiting rollout verification**  
 Date: 2026-11-26  
 Repository: `https://github.com/rplevka/androidtracker`  
-Baseline: `cdcd73d`
+Baseline: `cdcd73d`  
+Branch: `feat/policies`
 
 ## 1. Goals
 
