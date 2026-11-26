@@ -11,6 +11,7 @@ import android.net.NetworkCapabilities
 import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
+import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
 
@@ -63,6 +64,7 @@ object DeviceTelemetry {
         syncDurationMs: Long,
         queueSize: Int,
         wakeDelaySeconds: Int?,
+        policyTelemetry: JSONObject? = null,
     ): JSONObject {
         val snapshot = snapshot(context)
         return JSONObject().apply {
@@ -81,6 +83,29 @@ object DeviceTelemetry {
             put("sync_duration_ms", syncDurationMs)
             put("queue_size", queueSize)
             put("config_version", configVersion)
+            policyTelemetry?.let { telemetry ->
+                for (key in telemetry.keys()) put(key, telemetry.get(key))
+            }
+        }
+    }
+
+    fun policyJson(policy: EffectivePolicy, capabilities: List<String>): JSONObject? {
+        val supported = capabilities.any {
+            it == "schedules" || it == "zones_v2" || it == "manual_override"
+        }
+        if (!supported) return null
+        return JSONObject().apply {
+            put("effective_policy_source", policy.source.wire)
+            put("effective_location_interval_seconds", policy.locationIntervalSeconds)
+            put("effective_sync_interval_seconds", policy.syncIntervalSeconds)
+            policy.activeScheduleId?.let { put("active_schedule_id", it) }
+            policy.activeZoneId?.let { put("active_zone_id", it) }
+            put("inside_allowed_area", policy.insideAllowedArea)
+            put("safety_cap_applied", policy.safetyCapApplied)
+            policy.overrideUntil?.let { put("manual_override_until", it.toString()) }
+            policy.nextChangeAt?.let { put("next_policy_change_at", it.toString()) }
+            policy.nextChangeReason?.let { put("next_policy_change_reason", it) }
+            put("policy_capabilities", JSONArray(capabilities))
         }
     }
 

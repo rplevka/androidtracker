@@ -125,6 +125,10 @@ class TrackerService : Service() {
                         syncDurationMS(),
                         queueSize(),
                         wakeDelaySeconds(),
+                        DeviceTelemetry.policyJson(
+                            currentPolicy(config, System.currentTimeMillis(), battery, charging),
+                            config.policyCapabilities,
+                        ),
                     ),
                 )
             } catch (_: DeviceAuthorizationException) {
@@ -627,6 +631,10 @@ class TrackerService : Service() {
                     syncDurationMS(),
                     queueSize(),
                     wakeDelaySeconds(),
+                    DeviceTelemetry.policyJson(
+                        currentPolicy(config, System.currentTimeMillis(), battery, charging),
+                        config.policyCapabilities,
+                    ),
                 ),
             )
             if (!configAcknowledged) configError = IllegalStateException("Server config changed during sync")

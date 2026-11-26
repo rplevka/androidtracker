@@ -23,3 +23,11 @@ class BootReceiver : BroadcastReceiver() {
         if (preferences.getString(TrackerService.PREF_TOKEN, null) != null) TrackerScheduler.schedule(context, 0)
     }
 }
+
+class TimeChangeReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Intent.ACTION_TIME_CHANGED && intent.action != Intent.ACTION_TIMEZONE_CHANGED) return
+        val preferences = context.getSharedPreferences(TrackerService.PREFERENCES, Context.MODE_PRIVATE)
+        if (preferences.getString(TrackerService.PREF_TOKEN, null) != null) TrackerScheduler.schedule(context, 0)
+    }
+}
