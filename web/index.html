@@ -342,6 +342,66 @@
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
     }
+    /* Device policy */
+    .policy-head { display: flex; align-items: flex-start; gap: 1rem; flex-wrap: wrap; margin-bottom: 1rem; }
+    .policy-head h2 { margin: 0 0 .15rem; }
+    .policy-head .muted { margin: 0; }
+    .policy-head-actions { margin-left: auto; display: flex; gap: .5rem; flex-wrap: wrap; }
+    .policy-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; margin-top: 1rem; }
+    .policy-grid > .card { min-width: 0; }
+    .policy-card-head { display: flex; align-items: baseline; gap: .6rem; margin-bottom: .7rem; }
+    .policy-card-head h3 { margin: 0; font-size: 1rem; }
+    .policy-card-head .muted { margin-left: auto; font-size: .76rem; }
+    .policy-source { display: inline-flex; align-items: center; border-radius: 999px; padding: .12rem .45rem; font-size: .68rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; background: var(--accent-soft); color: var(--accent-strong); }
+    .policy-metrics { display: flex; gap: 1.2rem; flex-wrap: wrap; margin: .6rem 0; }
+    .policy-metric small { display: block; color: var(--muted); font-size: .7rem; text-transform: uppercase; letter-spacing: .05em; }
+    .policy-metric strong { font-size: 1.35rem; }
+    .policy-why-row { display: flex; align-items: center; gap: .55rem; padding: .35rem .45rem; border-radius: .45rem; color: var(--muted); font-size: .82rem; }
+    .policy-why-row strong { color: var(--text); font-weight: 600; }
+    .policy-why-row .state { margin-left: auto; font-size: .72rem; }
+    .policy-why-row.active { background: var(--accent-soft); color: var(--text); }
+    .policy-why-row.active .state { color: var(--accent-strong); font-weight: 700; }
+    .policy-timeline { position: relative; margin-top: .4rem; }
+    .policy-track { position: relative; height: 1.9rem; border-radius: .45rem; overflow: hidden; background: var(--panel-soft); border: 1px solid var(--border); }
+    .policy-band { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--accent) 24%, transparent); border-right: 1px solid color-mix(in srgb, var(--panel) 60%, transparent); font-size: .65rem; padding: .25rem; overflow: hidden; white-space: nowrap; }
+    .policy-band.active { background: var(--accent); color: #06221f; font-weight: 700; }
+    .policy-now { position: absolute; top: -.2rem; bottom: -.2rem; width: 2px; background: var(--danger); }
+    .policy-times { display: flex; justify-content: space-between; color: var(--muted); font-size: .65rem; margin-top: .2rem; }
+    .policy-list-row { display: flex; align-items: center; gap: .6rem; padding: .55rem 0; border-bottom: 1px solid var(--border); }
+    .policy-list-row:last-child { border-bottom: 0; }
+    .policy-list-main { min-width: 0; flex: 1; }
+    .policy-list-main strong { display: block; font-size: .86rem; }
+    .policy-list-main small { color: var(--muted); font-size: .72rem; }
+    .policy-list-values { text-align: right; color: var(--muted); font-size: .72rem; white-space: nowrap; }
+    .policy-list-values strong { color: var(--text); }
+    .policy-mini-badge { display: inline-block; border-radius: 999px; padding: .08rem .4rem; font-size: .64rem; font-weight: 700; text-transform: uppercase; background: var(--panel-soft); color: var(--muted); }
+    .policy-mini-badge.on { background: var(--accent-soft); color: var(--accent-strong); }
+    .policy-mini-badge.warn { background: var(--danger-soft); color: var(--danger); }
+    .policy-actions-row { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .75rem; }
+    .policy-warning { border: 1px solid color-mix(in srgb, var(--danger) 30%, var(--border)); background: var(--danger-soft); color: var(--danger); border-radius: .6rem; padding: .55rem .7rem; font-size: .78rem; margin-top: .7rem; }
+    .policy-note { color: var(--muted); font-size: .76rem; margin-top: .55rem; }
+    .policy-drawer-scrim { position: fixed; inset: 0; z-index: 80; background: rgba(0,0,0,.42); }
+    .policy-drawer { position: fixed; z-index: 81; top: 0; right: 0; bottom: 0; width: min(30rem, 100vw); background: var(--panel); border-left: 1px solid var(--border); box-shadow: var(--shadow); display: flex; flex-direction: column; }
+    .policy-drawer header { padding: 1rem 1.1rem .8rem; border-bottom: 1px solid var(--border); display: flex; align-items: flex-start; gap: .6rem; }
+    .policy-drawer header h3 { margin: 0; }
+    .policy-drawer header .eyebrow { margin: 0 0 .15rem; }
+    .policy-drawer .drawer-body { padding: .9rem 1.1rem; overflow: auto; flex: 1; display: grid; gap: .8rem; align-content: start; }
+    .policy-drawer footer { padding: .8rem 1.1rem; border-top: 1px solid var(--border); display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+    .policy-drawer footer .right { margin-left: auto; display: flex; gap: .5rem; }
+    .policy-drawer .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: .55rem; }
+    .policy-drawer .form-row.three { grid-template-columns: 1fr 1fr 1fr; }
+    .policy-drawer .checkline { display: flex; align-items: center; gap: .45rem; color: var(--text); font-size: .84rem; }
+    .policy-drawer .checkline input { width: auto; }
+    .schedule-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: .25rem; }
+    .schedule-day { padding: .45rem 0; }
+    .schedule-day.on { background: var(--accent); border-color: var(--accent); color: #06221f; font-weight: 700; }
+    .preset-row { display: flex; gap: .35rem; flex-wrap: wrap; }
+    .preset-row button { font-size: .72rem; padding: .3rem .55rem; }
+    .preset-row button.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-strong); }
+    @media (max-width: 900px) {
+      .policy-grid { grid-template-columns: 1fr; }
+      .policy-drawer { width: 100vw; }
+    }
   </style>
 </head>
 <body>
@@ -488,6 +548,29 @@
           <section id="devices" aria-label="Devices"></section>
         </section>
 
+        <section id="section-policy" class="page" hidden>
+          <div class="policy-head">
+            <button id="policy-back" class="btn-ghost" type="button">‹ Dashboard</button>
+            <div>
+              <p class="eyebrow">Device policy</p>
+              <h2 id="policy-device">Policy</h2>
+              <p id="policy-status" class="muted" role="status" aria-live="polite"></p>
+            </div>
+            <div id="policy-head-actions" class="policy-head-actions"></div>
+          </div>
+          <section id="policy-effective" class="card" aria-label="Effective policy"></section>
+          <div class="policy-grid">
+            <section id="policy-why" class="card" aria-label="Why this policy"></section>
+            <section id="policy-next" class="card" aria-label="Next policy changes"></section>
+          </div>
+          <section id="policy-timeline" class="card" aria-label="Today's schedule"></section>
+          <div class="policy-grid">
+            <section id="policy-schedules" class="card" aria-label="Schedules"></section>
+            <section id="policy-zones" class="card" aria-label="Zones"></section>
+          </div>
+          <section id="policy-safety" class="card" aria-label="Safety cap"></section>
+        </section>
+
         <section id="section-zones" class="page" hidden>
           <div class="page-heading">
             <div><h2>Zones</h2><p class="muted">Named polygons shared by any tracker. Click the map to draw.</p></div>
@@ -630,6 +713,132 @@
     <button id="close-enrollment-dialog" type="button">Close</button>
   </dialog>
 
+  <div id="policy-drawer-scrim" class="policy-drawer-scrim" hidden></div>
+
+  <aside id="schedule-drawer" class="policy-drawer" hidden role="dialog" aria-modal="true" aria-labelledby="schedule-drawer-title">
+    <header>
+      <div><p class="eyebrow">Schedules</p><h3 id="schedule-drawer-title">Edit schedule</h3></div>
+      <button id="schedule-close" class="icon-button" type="button" aria-label="Close schedule editor">×</button>
+    </header>
+    <div class="drawer-body">
+      <label>Name <input id="schedule-name" maxlength="80" required></label>
+      <div><span class="muted">Days</span><div id="schedule-days" class="schedule-days"></div></div>
+      <div class="form-row">
+        <label>Start <input id="schedule-start" type="time" required></label>
+        <label>End <input id="schedule-end" type="time" required></label>
+      </div>
+      <label class="checkline"><input id="schedule-enabled" type="checkbox"> Enabled</label>
+      <div><span class="muted">Presets</span><div class="preset-row">
+        <button type="button" data-schedule-preset="battery">Battery saver</button>
+        <button type="button" data-schedule-preset="normal">Normal</button>
+        <button type="button" data-schedule-preset="frequent">Frequent</button>
+        <button type="button" data-schedule-preset="custom">Custom</button>
+      </div></div>
+      <div class="form-row">
+        <label>Location every (s) <input id="schedule-location" type="number" min="1" max="86400" required></label>
+        <label>Upload every (s) <input id="schedule-sync" type="number" min="1" max="86400" required></label>
+      </div>
+      <details>
+        <summary>Advanced</summary>
+        <label>Priority <input id="schedule-priority" type="number" min="0" max="1000"></label>
+        <p id="schedule-overlap" class="policy-note"></p>
+      </details>
+      <div class="policy-warning">Outside all allowed areas, the safety cap still applies and can shorten these intervals.</div>
+    </div>
+    <footer>
+      <button id="schedule-delete" class="btn-danger" type="button">Delete schedule</button>
+      <div class="right">
+        <button id="schedule-cancel" type="button">Cancel</button>
+        <button id="schedule-save" class="btn-primary" type="button">Save schedule</button>
+      </div>
+    </footer>
+  </aside>
+
+  <aside id="zone-policy-drawer" class="policy-drawer" hidden role="dialog" aria-modal="true" aria-labelledby="zone-policy-title">
+    <header>
+      <div><p class="eyebrow">Zones</p><h3 id="zone-policy-title">Zone policy</h3></div>
+      <button id="zone-policy-close" class="icon-button" type="button" aria-label="Close zone policy editor">×</button>
+    </header>
+    <div class="drawer-body">
+      <label class="checkline"><input id="zone-policy-allowed" type="checkbox"> Allowed area</label>
+      <p class="policy-note">Inside any allowed area, the safety cap is off.</p>
+      <div class="form-row">
+        <label>Priority <input id="zone-policy-priority" type="number" min="0" max="1000"></label>
+        <label>Cooldown (s) <input id="zone-policy-cooldown" type="number" min="0" max="86400"></label>
+      </div>
+      <label>When inside this zone
+        <select id="zone-policy-steady-mode">
+          <option value="inherit">Inherit base config</option>
+          <option value="custom">Custom intervals</option>
+        </select>
+      </label>
+      <div class="form-row">
+        <label>Steady location (s) <input id="zone-policy-steady-location" type="number" min="1" max="86400"></label>
+        <label>Steady upload (s) <input id="zone-policy-steady-sync" type="number" min="1" max="86400"></label>
+      </div>
+      <fieldset>
+        <legend>On enter</legend>
+        <label class="checkline"><input id="zone-policy-enter-enabled" type="checkbox"> Boost on enter</label>
+        <div class="form-row three">
+          <label>Boost (s) <input id="zone-policy-enter-seconds" type="number" min="1" max="86400"></label>
+          <label>Location <input id="zone-policy-enter-location" type="number" min="1" max="86400"></label>
+          <label>Upload <input id="zone-policy-enter-sync" type="number" min="1" max="86400"></label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>On exit</legend>
+        <label class="checkline"><input id="zone-policy-exit-enabled" type="checkbox"> Boost on exit</label>
+        <div class="form-row three">
+          <label>Boost (s) <input id="zone-policy-exit-seconds" type="number" min="1" max="86400"></label>
+          <label>Location <input id="zone-policy-exit-location" type="number" min="1" max="86400"></label>
+          <label>Upload <input id="zone-policy-exit-sync" type="number" min="1" max="86400"></label>
+        </div>
+      </fieldset>
+      <div class="policy-actions-row">
+        <button id="zone-policy-edit-shape" type="button">Edit shape on Zones page</button>
+      </div>
+      <p class="policy-note">Boundary hysteresis/dwell remain on the Zones page. Schedules still take precedence over the inside policy.</p>
+    </div>
+    <footer>
+      <div class="right">
+        <button id="zone-policy-cancel" type="button">Cancel</button>
+        <button id="zone-policy-save" class="btn-primary" type="button">Save zone</button>
+      </div>
+    </footer>
+  </aside>
+
+  <aside id="override-drawer" class="policy-drawer" hidden role="dialog" aria-modal="true" aria-labelledby="override-drawer-title">
+    <header>
+      <div><p class="eyebrow">Manual override</p><h3 id="override-drawer-title">Set override</h3></div>
+      <button id="override-close" class="icon-button" type="button" aria-label="Close override editor">×</button>
+    </header>
+    <div class="drawer-body">
+      <p id="override-countdown" class="muted"></p>
+      <label>Duration
+        <select id="override-ttl">
+          <option value="15">15 minutes</option>
+          <option value="30" selected>30 minutes</option>
+          <option value="60">1 hour</option>
+          <option value="custom">Custom minutes</option>
+        </select>
+      </label>
+      <label id="override-custom-wrap" hidden>Custom minutes <input id="override-custom-minutes" type="number" min="1" max="240" value="30"></label>
+      <div class="form-row">
+        <label>Location every (s) <input id="override-location" type="number" min="1" max="86400" value="15"></label>
+        <label>Upload every (s) <input id="override-sync" type="number" min="1" max="86400" value="30"></label>
+      </div>
+      <div class="policy-warning">Bypasses schedules, zone boosts, and the safety cap. Maximum 4 hours.</div>
+      <p class="policy-note">The deadline survives the phone being offline. MQTT can cancel with <code>mode=auto</code>.</p>
+    </div>
+    <footer>
+      <button id="override-return" class="btn-danger" type="button">Return to automatic</button>
+      <div class="right">
+        <button id="override-cancel" type="button">Cancel</button>
+        <button id="override-save" class="btn-primary" type="button">Save override</button>
+      </div>
+    </footer>
+  </aside>
+
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <script>
     const loginScreen = document.querySelector('#login-screen');
@@ -684,6 +893,13 @@
     let editingZoneId = null;
     let allZones = [];
     let allDevices = [];
+    let policyDeviceId = null;
+    let policyDevice = null;
+    let policyData = null;
+    let policyTelemetry = null;
+    let editingScheduleId = null;
+    let editingZonePolicyId = null;
+    let scheduleDrawerDays = new Set([1, 2, 3, 4, 5]);
 
     function isAdmin() {
       return currentUser != null && currentUser.role === 'admin';
@@ -1080,7 +1296,19 @@
           remove.className = 'btn-danger';
           remove.textContent = 'Delete';
           remove.addEventListener('click', () => deleteZoneById(zone));
-          actions.append(edit, remove);
+          const policyButton = document.createElement('button');
+          policyButton.type = 'button';
+          policyButton.textContent = 'Policy';
+          policyButton.addEventListener('click', async () => {
+            const deviceId = (zone.device_ids || [])[0];
+            if (!deviceId) {
+              setZoneMessage('Assign this zone to a tracker before editing its policy.', true);
+              return;
+            }
+            await openPolicyPage(deviceId);
+            openZonePolicyDrawer(zone);
+          });
+          actions.append(edit, policyButton, remove);
           row.append(actions);
         }
         zonesListElement.append(row);
@@ -1515,7 +1743,11 @@
             [enabled, interval, sync, sleep].forEach(input => input.addEventListener('input', dirty));
             [enabled, interval, sync, sleep].forEach(input => input.addEventListener('change', dirty));
             dirty();
-            actions.append(edit, telemetryButton, history, revoke, remove);
+            const policyButton = document.createElement('button');
+            policyButton.type = 'button';
+            policyButton.textContent = 'Policies';
+            policyButton.addEventListener('click', () => openPolicyPage(device.id));
+            actions.append(edit, telemetryButton, history, policyButton, revoke, remove);
             row.append(actions);
           } else {
             const actions = document.createElement('div');
@@ -1523,7 +1755,11 @@
             const readOnly = document.createElement('span');
             readOnly.className = 'muted';
             readOnly.textContent = 'Read-only access';
-            actions.append(readOnly, telemetryButton, history);
+            const policyButton = document.createElement('button');
+            policyButton.type = 'button';
+            policyButton.textContent = 'Policies';
+            policyButton.addEventListener('click', () => openPolicyPage(device.id));
+            actions.append(readOnly, telemetryButton, history, policyButton);
             row.append(actions);
           }
           deviceList.append(row);
@@ -1597,6 +1833,7 @@
     function navigate(section) {
       const sections = {
         dashboard: { title: 'Dashboard', eyebrow: 'Overview' },
+        policy: { title: 'Policies', eyebrow: 'Device policy' },
         zones: { title: 'Zones', eyebrow: 'Geofences' },
         administrate: { title: 'Administrate', eyebrow: 'Server and access' },
         profile: { title: 'Profile', eyebrow: 'Your account' }
@@ -1841,6 +2078,547 @@
     window.setInterval(() => {
       if (authToken && currentUser && activeSection === 'dashboard') refresh();
     }, 60000);
+
+    // Device policy page
+    function escapePolicyHtml(value) {
+      return String(value ?? '').replace(/[&<>"']/g, char => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      })[char]);
+    }
+
+    function policyMessage(text, isError = false) {
+      const element = document.querySelector('#policy-status');
+      if (!element) return;
+      element.textContent = text;
+      element.className = isError ? 'danger' : 'muted';
+    }
+
+    function policySourceLabel(source) {
+      return {
+        manual: 'Manual override',
+        zone_boost: 'Zone boost',
+        schedule: 'Schedule',
+        zone_steady: 'Zone steady state',
+        base: 'Base config'
+      }[source] || 'Base config';
+    }
+
+    function policyClock(minutes) {
+      const value = Math.max(0, Math.min(1439, Number(minutes) || 0));
+      return `${String(Math.floor(value / 60)).padStart(2, '0')}:${String(value % 60).padStart(2, '0')}`;
+    }
+
+    function policyTimeToMinutes(value) {
+      const parts = String(value || '').split(':');
+      if (parts.length !== 2) return null;
+      const hour = Number(parts[0]);
+      const minute = Number(parts[1]);
+      if (!Number.isInteger(hour) || !Number.isInteger(minute) || hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
+      return hour * 60 + minute;
+    }
+
+    function policyDays(days) {
+      return (days || []).map(day => ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][day]).filter(Boolean).join(', ');
+    }
+
+    function policyZoneState(zoneId) {
+      return (policyData && policyData.zone_states ? policyData.zone_states : []).find(item => item.zone_id === zoneId)?.state || 'unknown';
+    }
+
+    function formatRemaining(value) {
+      if (!value) return '';
+      const remaining = new Date(value).getTime() - Date.now();
+      if (!Number.isFinite(remaining) || remaining <= 0) return 'expired';
+      const minutes = Math.ceil(remaining / 60000);
+      return minutes >= 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : `${minutes} min`;
+    }
+
+    function openPolicyDrawer(id) {
+      document.querySelector('#policy-drawer-scrim').hidden = false;
+      const drawer = document.querySelector(`#${id}`);
+      drawer.hidden = false;
+      const focusable = drawer.querySelector('input:not([type=hidden]), select, button');
+      if (focusable) requestAnimationFrame(() => focusable.focus());
+    }
+
+    function closePolicyDrawers() {
+      document.querySelectorAll('.policy-drawer').forEach(drawer => { drawer.hidden = true; });
+      document.querySelector('#policy-drawer-scrim').hidden = true;
+    }
+
+    async function openPolicyPage(deviceId) {
+      policyDeviceId = deviceId;
+      navigate('policy');
+      document.querySelector('#policy-device').textContent = 'Loading…';
+      try {
+        const { devices } = await api('/api/admin/devices');
+        allDevices = devices || [];
+        policyDevice = allDevices.find(device => device.id === deviceId) || null;
+        if (!policyDevice) throw new Error('Device not found');
+        document.querySelector('#policy-device').textContent = policyDevice.name;
+        await loadPolicyData();
+      } catch (error) {
+        policyMessage(error.message, true);
+      }
+    }
+
+    async function loadPolicyData() {
+      if (!policyDeviceId) return;
+      policyMessage('Loading policy…');
+      try {
+        const [policy, telemetry, devices] = await Promise.all([
+          api(`/api/admin/devices/${encodeURIComponent(policyDeviceId)}/policy`),
+          api(`/api/admin/devices/${encodeURIComponent(policyDeviceId)}/telemetry?limit=1`),
+          api('/api/admin/devices')
+        ]);
+        policyData = policy;
+        policyTelemetry = (telemetry.telemetry || [])[0] || null;
+        allDevices = devices.devices || allDevices;
+        policyDevice = allDevices.find(device => device.id === policyDeviceId) || policyDevice;
+        renderPolicyOverview();
+      } catch (error) {
+        policyMessage(error.message, true);
+      }
+    }
+
+    function renderPolicyOverview() {
+      if (!policyDevice) return;
+      const admin = isAdmin();
+      const telemetry = policyTelemetry || {};
+      const source = telemetry.effective_policy_source;
+      const location = telemetry.effective_location_interval_seconds ?? policyDevice.config.location_interval_seconds;
+      const sync = telemetry.effective_sync_interval_seconds ?? policyDevice.config.sync_interval_seconds;
+      const overrideActive = Boolean(policyData && policyData.manual_override);
+      const status = document.querySelector('#policy-status');
+      const battery = policyDevice.battery_percent ?? policyDevice.current_location?.battery_percent;
+      status.textContent = `${policyDevice.last_seen ? `Last seen ${new Date(policyDevice.last_seen).toLocaleString()}` : 'Never seen'} · Battery ${battery == null ? 'unknown' : `${battery}%`} · ${policyDevice.activated ? 'Active' : 'Pending'}`;
+      status.className = 'muted';
+
+      const headActions = document.querySelector('#policy-head-actions');
+      headActions.replaceChildren();
+      const overrideButton = document.createElement('button');
+      overrideButton.type = 'button';
+      overrideButton.className = 'btn-primary';
+      overrideButton.textContent = overrideActive ? 'Manage override' : 'Set override';
+      overrideButton.disabled = !admin;
+      overrideButton.addEventListener('click', openOverrideDrawer);
+      const refreshButton = document.createElement('button');
+      refreshButton.type = 'button';
+      refreshButton.textContent = 'Refresh';
+      refreshButton.addEventListener('click', loadPolicyData);
+      headActions.append(overrideButton, refreshButton);
+
+      const effective = document.querySelector('#policy-effective');
+      effective.innerHTML = `
+        <div class="policy-card-head">
+          <h3>Effective now</h3>
+          <span class="policy-source">${escapePolicyHtml(policySourceLabel(source))}</span>
+          <span class="muted">${telemetry.next_policy_change_at ? `Next change ${new Date(telemetry.next_policy_change_at).toLocaleString()}` : 'Reported by the phone'}</span>
+        </div>
+        <div class="policy-metrics">
+          <div class="policy-metric"><small>Location every</small><strong>${escapePolicyHtml(location)} s</strong></div>
+          <div class="policy-metric"><small>Upload every</small><strong>${escapePolicyHtml(sync)} s</strong></div>
+          <div class="policy-metric"><small>Inside allowed area</small><strong>${telemetry.inside_allowed_area ? 'Yes' : 'No'}</strong></div>
+        </div>
+        ${source ? '' : '<p class="policy-note">Policy details are unavailable. The base config is shown; update the tracker app to report schedules and overrides.</p>'}
+        ${telemetry.safety_cap_applied ? '<p class="policy-note">The safety cap is shortening the reported intervals.</p>' : ''}
+        ${overrideActive ? '<div class="policy-warning">Manual override is active. Automatic schedules, boosts, and the safety cap are bypassed.</div>' : ''}
+      `;
+
+      const why = document.querySelector('#policy-why');
+      const rows = [
+        ['Manual override', 'manual', overrideActive ? 'active' : 'not set'],
+        ['Zone enter / exit boost', 'zone_boost', source === 'zone_boost' ? 'active' : 'not active'],
+        ['Schedule', 'schedule', source === 'schedule' ? 'active' : 'not active'],
+        ['Zone steady state', 'zone_steady', source === 'zone_steady' ? 'active' : 'not active'],
+        ['Base config', 'base', source === 'base' || !source ? 'active' : 'fallback']
+      ];
+      why.innerHTML = `<div class="policy-card-head"><h3>Why this policy?</h3><span class="muted">highest wins</span></div>` +
+        rows.map(([label, key, state], index) => `
+          <div class="policy-why-row ${source === key || (!source && key === 'base') ? 'active' : ''}">
+            <strong>${index + 1}. ${escapePolicyHtml(label)}</strong><span class="state">${escapePolicyHtml(state)}</span>
+          </div>`).join('') +
+        `<div class="policy-why-row ${telemetry.safety_cap_applied ? 'active' : ''}"><strong>Safety cap</strong><span class="state">${telemetry.safety_cap_applied ? 'applied last' : 'not applied'}</span></div>`;
+
+      const next = document.querySelector('#policy-next');
+      const nextRows = [];
+      if (telemetry.next_policy_change_at) {
+        nextRows.push(`<div class="policy-list-row"><div class="policy-list-main"><strong>${escapePolicyHtml(telemetry.next_policy_change_reason || 'Policy change')}</strong><small>${new Date(telemetry.next_policy_change_at).toLocaleString()}</small></div></div>`);
+      }
+      (policyDevice.zones || []).forEach(zone => {
+        if (zone.on_exit && zone.on_exit.boost_enabled) {
+          nextRows.push(`<div class="policy-list-row"><div class="policy-list-main"><strong>If the device leaves ${escapePolicyHtml(zone.name)}</strong><small>Exit boost for ${escapePolicyHtml(zone.on_exit.boost_seconds || 0)} s</small></div></div>`);
+        }
+      });
+      next.innerHTML = `<div class="policy-card-head"><h3>Up next</h3></div>${nextRows.join('') || '<p class="muted">No upcoming policy change reported.</p>'}`;
+
+      const timeline = document.querySelector('#policy-timeline');
+      const now = new Date();
+      const isoDay = now.getDay() || 7;
+      const daySchedules = (policyData?.schedules || []).filter(schedule => schedule.enabled && (schedule.days || []).includes(isoDay));
+      const bands = [];
+      daySchedules.forEach(schedule => {
+        const start = policyTimeToMinutes(schedule.start);
+        const end = policyTimeToMinutes(schedule.end);
+        if (start == null || end == null) return;
+        const active = telemetry.active_schedule_id === schedule.id;
+        if (end > start) {
+          bands.push(`<div class="policy-band ${active ? 'active' : ''}" style="left:${(start / 1440) * 100}%;width:${((end - start) / 1440) * 100}%">${escapePolicyHtml(schedule.name)}</div>`);
+        } else {
+          bands.push(`<div class="policy-band ${active ? 'active' : ''}" style="left:${(start / 1440) * 100}%;width:${((1440 - start) / 1440) * 100}%">${escapePolicyHtml(schedule.name)}</div>`);
+          bands.push(`<div class="policy-band ${active ? 'active' : ''}" style="left:0;width:${(end / 1440) * 100}%">${escapePolicyHtml(schedule.name)}</div>`);
+        }
+      });
+      const nowPercent = ((now.getHours() * 60 + now.getMinutes()) / 1440) * 100;
+      timeline.innerHTML = `
+        <div class="policy-card-head"><h3>Today</h3><span class="muted">${now.toLocaleDateString(undefined, { weekday: 'long' })}</span></div>
+        <div class="policy-timeline">
+          <div class="policy-track">${bands.join('')}<div class="policy-now" style="left:${nowPercent}%"></div></div>
+          <div class="policy-times"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
+        </div>
+        ${daySchedules.length ? '' : '<p class="policy-note">No schedule applies today.</p>'}
+      `;
+
+      renderPolicySchedules(admin);
+      renderPolicyZones(admin);
+      renderPolicySafetyCap(admin);
+    }
+
+    function renderPolicySchedules(admin) {
+      const element = document.querySelector('#policy-schedules');
+      const schedules = (policyData?.schedules || []).slice().sort((a, b) => (a.start || '').localeCompare(b.start || ''));
+      const rows = schedules.map(schedule => {
+        const active = policyTelemetry && policyTelemetry.active_schedule_id === schedule.id;
+        return `
+          <div class="policy-list-row">
+            <div class="policy-list-main">
+              <strong>${escapePolicyHtml(schedule.name)} ${active ? '<span class="policy-mini-badge on">Active</span>' : ''}</strong>
+              <small>${escapePolicyHtml(policyDays(schedule.days))} · ${escapePolicyHtml(schedule.start)}–${escapePolicyHtml(schedule.end)} · priority ${escapePolicyHtml(schedule.priority)}</small>
+            </div>
+            <div class="policy-list-values"><strong>${escapePolicyHtml(schedule.location_interval_seconds)} / ${escapePolicyHtml(schedule.sync_interval_seconds)}</strong><br>loc / upload</div>
+            ${admin ? `<button type="button" data-edit-schedule="${escapePolicyHtml(schedule.id)}">Edit</button>` : ''}
+          </div>`;
+      });
+      element.innerHTML = `<div class="policy-card-head"><h3>Schedules</h3><span class="muted">${schedules.length}</span>${admin ? '<span class="muted" style="margin-left:auto"><button type="button" id="policy-add-schedule">+ New schedule</button></span>' : ''}</div>` +
+        (rows.join('') || '<p class="muted">No schedules yet. Add one to change the cadence by time of day.</p>');
+      if (admin) {
+        document.querySelector('#policy-add-schedule')?.addEventListener('click', () => openScheduleDrawer(null));
+        element.querySelectorAll('[data-edit-schedule]').forEach(button => {
+          button.addEventListener('click', () => openScheduleDrawer(schedules.find(item => item.id === button.dataset.editSchedule)));
+        });
+      }
+    }
+
+    function renderPolicyZones(admin) {
+      const element = document.querySelector('#policy-zones');
+      const zones = policyDevice?.zones || [];
+      const rows = zones.map(zone => {
+        const state = policyZoneState(zone.id);
+        const enter = zone.on_enter && zone.on_enter.boost_enabled ? `${zone.on_enter.boost_seconds}s enter` : '';
+        const exit = zone.on_exit && zone.on_exit.boost_enabled ? `${zone.on_exit.boost_seconds}s exit` : '';
+        return `
+          <div class="policy-list-row">
+            <div class="policy-list-main">
+              <strong>${escapePolicyHtml(zone.name)} <span class="policy-mini-badge ${state === 'inside' ? 'on' : ''}">${escapePolicyHtml(state)}</span> ${zone.allowed_area ? '<span class="policy-mini-badge on">Allowed</span>' : ''}</strong>
+              <small>Priority ${escapePolicyHtml(zone.priority ?? 0)}${enter || exit ? ` · ${escapePolicyHtml([enter, exit].filter(Boolean).join(' / '))}` : ''}</small>
+            </div>
+            ${admin ? `<button type="button" data-edit-zone-policy="${escapePolicyHtml(zone.id)}">Policy</button>` : ''}
+          </div>`;
+      });
+      element.innerHTML = `<div class="policy-card-head"><h3>Zones</h3><span class="muted">${zones.length}</span></div>` +
+        (rows.join('') || '<p class="muted">No zones assigned to this tracker.</p>');
+      if (admin) {
+        element.querySelectorAll('[data-edit-zone-policy]').forEach(button => {
+          button.addEventListener('click', () => openZonePolicyDrawer(zones.find(item => item.id === button.dataset.editZonePolicy)));
+        });
+      }
+    }
+
+    function renderPolicySafetyCap(admin) {
+      const element = document.querySelector('#policy-safety');
+      const cap = policyData?.safety_cap || { enabled: true, location_interval_seconds: 30, sync_interval_seconds: 60 };
+      element.innerHTML = `
+        <div class="policy-card-head"><h3>Safety cap</h3><span class="muted">used outside all allowed areas</span></div>
+        <div class="policy-actions-row">
+          <label class="checkline"><input id="policy-cap-enabled" type="checkbox" ${cap.enabled ? 'checked' : ''} ${admin ? '' : 'disabled'}> Enabled</label>
+          <label>Location max (s) <input id="policy-cap-location" type="number" min="1" max="86400" value="${escapePolicyHtml(cap.location_interval_seconds)}" ${admin ? '' : 'disabled'}></label>
+          <label>Upload max (s) <input id="policy-cap-sync" type="number" min="1" max="86400" value="${escapePolicyHtml(cap.sync_interval_seconds)}" ${admin ? '' : 'disabled'}></label>
+          ${admin ? '<button type="button" id="policy-cap-save">Save cap</button>' : ''}
+        </div>
+        <p class="policy-note">The cap only shortens intervals. It is inactive when no allowed areas exist and is bypassed by manual override.</p>
+      `;
+      document.querySelector('#policy-cap-save')?.addEventListener('click', async () => {
+        try {
+          await api(`/api/admin/devices/${encodeURIComponent(policyDeviceId)}/policy/safety-cap`, {
+            method: 'PUT',
+            body: JSON.stringify({
+              enabled: document.querySelector('#policy-cap-enabled').checked,
+              location_interval_seconds: Number(document.querySelector('#policy-cap-location').value),
+              sync_interval_seconds: Number(document.querySelector('#policy-cap-sync').value)
+            })
+          });
+          await loadPolicyData();
+        } catch (error) {
+          policyMessage(error.message, true);
+        }
+      });
+    }
+
+    function renderScheduleDays() {
+      const container = document.querySelector('#schedule-days');
+      container.replaceChildren();
+      ['M', 'T', 'W', 'T', 'F', 'S', 'S'].forEach((label, index) => {
+        const day = index + 1;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = `schedule-day ${scheduleDrawerDays.has(day) ? 'on' : ''}`;
+        button.textContent = label;
+        button.addEventListener('click', () => {
+          if (scheduleDrawerDays.has(day)) scheduleDrawerDays.delete(day);
+          else scheduleDrawerDays.add(day);
+          renderScheduleDays();
+          updateScheduleOverlap();
+        });
+        container.append(button);
+      });
+    }
+
+    function updateScheduleOverlap() {
+      const element = document.querySelector('#schedule-overlap');
+      const start = policyTimeToMinutes(document.querySelector('#schedule-start').value);
+      const end = policyTimeToMinutes(document.querySelector('#schedule-end').value);
+      if (start == null || end == null || start === end) {
+        element.textContent = 'Enter a valid time range.';
+        return;
+      }
+      const overlaps = (policyData?.schedules || []).filter(other => {
+        if (other.id === editingScheduleId || !other.enabled) return false;
+        if (!(other.days || []).some(day => scheduleDrawerDays.has(day))) return false;
+        const otherStart = policyTimeToMinutes(other.start);
+        const otherEnd = policyTimeToMinutes(other.end);
+        if (otherStart == null || otherEnd == null) return false;
+        const aStart = start, aEnd = end <= start ? end + 1440 : end;
+        const bStart = otherStart, bEnd = otherEnd <= otherStart ? otherEnd + 1440 : otherEnd;
+        return aStart < bEnd && bStart < aEnd;
+      });
+      element.textContent = overlaps.length
+        ? `Overlaps ${overlaps.map(item => item.name).join(', ')}. Higher priority wins; equal priority uses the shorter interval.`
+        : 'No overlap with other schedules.';
+    }
+
+    function openScheduleDrawer(schedule) {
+      editingScheduleId = schedule ? schedule.id : null;
+      document.querySelector('#schedule-drawer-title').textContent = schedule ? 'Edit schedule' : 'New schedule';
+      document.querySelector('#schedule-name').value = schedule?.name || '';
+      document.querySelector('#schedule-start').value = schedule?.start || '15:00';
+      document.querySelector('#schedule-end').value = schedule?.end || '16:00';
+      document.querySelector('#schedule-enabled').checked = schedule ? schedule.enabled : true;
+      document.querySelector('#schedule-location').value = schedule?.location_interval_seconds || 10;
+      document.querySelector('#schedule-sync').value = schedule?.sync_interval_seconds || 30;
+      document.querySelector('#schedule-priority').value = schedule?.priority ?? 10;
+      scheduleDrawerDays = new Set(schedule?.days || [1, 2, 3, 4, 5]);
+      document.querySelector('#schedule-delete').hidden = !schedule;
+      renderScheduleDays();
+      updateScheduleOverlap();
+      openPolicyDrawer('schedule-drawer');
+    }
+
+    async function saveSchedule() {
+      const name = document.querySelector('#schedule-name').value.trim();
+      const start = document.querySelector('#schedule-start').value;
+      const end = document.querySelector('#schedule-end').value;
+      const location = Number(document.querySelector('#schedule-location').value);
+      const sync = Number(document.querySelector('#schedule-sync').value);
+      const priority = Number(document.querySelector('#schedule-priority').value);
+      if (!name || !scheduleDrawerDays.size || !start || !end || start === end || location < 1 || sync < 1) {
+        policyMessage('Fill in a name, at least one day, a valid time range, and both intervals.', true);
+        return;
+      }
+      const body = {
+        name,
+        enabled: document.querySelector('#schedule-enabled').checked,
+        days: [...scheduleDrawerDays].sort((a, b) => a - b),
+        start,
+        end,
+        location_interval_seconds: location,
+        sync_interval_seconds: sync,
+        priority
+      };
+      try {
+        const path = editingScheduleId
+          ? `/api/admin/devices/${encodeURIComponent(policyDeviceId)}/schedules/${encodeURIComponent(editingScheduleId)}`
+          : `/api/admin/devices/${encodeURIComponent(policyDeviceId)}/schedules`;
+        await api(path, { method: editingScheduleId ? 'PUT' : 'POST', body: JSON.stringify(body) });
+        closePolicyDrawers();
+        await loadPolicyData();
+      } catch (error) {
+        policyMessage(error.message, true);
+      }
+    }
+
+    async function deleteSchedule() {
+      if (!editingScheduleId || !window.confirm('Delete this schedule?')) return;
+      try {
+        await api(`/api/admin/devices/${encodeURIComponent(policyDeviceId)}/schedules/${encodeURIComponent(editingScheduleId)}`, { method: 'DELETE' });
+        closePolicyDrawers();
+        await loadPolicyData();
+      } catch (error) {
+        policyMessage(error.message, true);
+      }
+    }
+
+    function setSchedulePreset(preset) {
+      const values = {
+        battery: [300, 900],
+        normal: [60, 60],
+        frequent: [10, 30]
+      }[preset];
+      if (!values) return;
+      document.querySelector('#schedule-location').value = values[0];
+      document.querySelector('#schedule-sync').value = values[1];
+    }
+
+    function openZonePolicyDrawer(zone) {
+      if (!zone) return;
+      editingZonePolicyId = zone.id;
+      const steady = zone.steady_state || { mode: 'inherit' };
+      const enter = zone.on_enter || {};
+      const exit = zone.on_exit || {};
+      document.querySelector('#zone-policy-title').textContent = `Zone policy — ${zone.name}`;
+      document.querySelector('#zone-policy-allowed').checked = Boolean(zone.allowed_area);
+      document.querySelector('#zone-policy-priority').value = zone.priority ?? 0;
+      document.querySelector('#zone-policy-cooldown').value = zone.cooldown_seconds ?? 300;
+      document.querySelector('#zone-policy-steady-mode').value = steady.mode || 'inherit';
+      document.querySelector('#zone-policy-steady-location').value = steady.location_interval_seconds ?? '';
+      document.querySelector('#zone-policy-steady-sync').value = steady.sync_interval_seconds ?? '';
+      document.querySelector('#zone-policy-enter-enabled').checked = Boolean(enter.boost_enabled);
+      document.querySelector('#zone-policy-enter-seconds').value = enter.boost_seconds ?? 600;
+      document.querySelector('#zone-policy-enter-location').value = enter.location_interval_seconds ?? 10;
+      document.querySelector('#zone-policy-enter-sync').value = enter.sync_interval_seconds ?? 30;
+      document.querySelector('#zone-policy-exit-enabled').checked = Boolean(exit.boost_enabled);
+      document.querySelector('#zone-policy-exit-seconds').value = exit.boost_seconds ?? 600;
+      document.querySelector('#zone-policy-exit-location').value = exit.location_interval_seconds ?? 10;
+      document.querySelector('#zone-policy-exit-sync').value = exit.sync_interval_seconds ?? 30;
+      updateZoneSteadyFields();
+      openPolicyDrawer('zone-policy-drawer');
+    }
+
+    function updateZoneSteadyFields() {
+      const custom = document.querySelector('#zone-policy-steady-mode').value === 'custom';
+      document.querySelector('#zone-policy-steady-location').disabled = !custom;
+      document.querySelector('#zone-policy-steady-sync').disabled = !custom;
+    }
+
+    async function saveZonePolicy() {
+      if (!editingZonePolicyId) return;
+      const custom = document.querySelector('#zone-policy-steady-mode').value === 'custom';
+      const body = {
+        allowed_area: document.querySelector('#zone-policy-allowed').checked,
+        priority: Number(document.querySelector('#zone-policy-priority').value),
+        cooldown_seconds: Number(document.querySelector('#zone-policy-cooldown').value),
+        steady_state: {
+          mode: custom ? 'custom' : 'inherit',
+          location_interval_seconds: custom ? Number(document.querySelector('#zone-policy-steady-location').value) : null,
+          sync_interval_seconds: custom ? Number(document.querySelector('#zone-policy-steady-sync').value) : null
+        },
+        on_enter: {
+          boost_enabled: document.querySelector('#zone-policy-enter-enabled').checked,
+          boost_seconds: Number(document.querySelector('#zone-policy-enter-seconds').value),
+          location_interval_seconds: Number(document.querySelector('#zone-policy-enter-location').value),
+          sync_interval_seconds: Number(document.querySelector('#zone-policy-enter-sync').value)
+        },
+        on_exit: {
+          boost_enabled: document.querySelector('#zone-policy-exit-enabled').checked,
+          boost_seconds: Number(document.querySelector('#zone-policy-exit-seconds').value),
+          location_interval_seconds: Number(document.querySelector('#zone-policy-exit-location').value),
+          sync_interval_seconds: Number(document.querySelector('#zone-policy-exit-sync').value)
+        }
+      };
+      try {
+        await api(`/api/admin/zones/${encodeURIComponent(editingZonePolicyId)}`, { method: 'PATCH', body: JSON.stringify(body) });
+        closePolicyDrawers();
+        await loadPolicyData();
+      } catch (error) {
+        policyMessage(error.message, true);
+      }
+    }
+
+    function openOverrideDrawer() {
+      const override = policyData?.manual_override;
+      document.querySelector('#override-drawer-title').textContent = override ? 'Manage override' : 'Set override';
+      document.querySelector('#override-countdown').textContent = override
+        ? `Ends ${new Date(override.override_until).toLocaleString()} · ${formatRemaining(override.override_until)} remaining`
+        : 'No override active.';
+      document.querySelector('#override-location').value = override?.location_interval_seconds || 15;
+      document.querySelector('#override-sync').value = override?.sync_interval_seconds || 30;
+      document.querySelector('#override-ttl').value = '30';
+      document.querySelector('#override-custom-wrap').hidden = true;
+      document.querySelector('#override-return').hidden = !override;
+      openPolicyDrawer('override-drawer');
+    }
+
+    async function saveOverride() {
+      const ttlSelect = document.querySelector('#override-ttl').value;
+      const ttl = ttlSelect === 'custom'
+        ? Number(document.querySelector('#override-custom-minutes').value) * 60
+        : Number(ttlSelect) * 60;
+      if (!Number.isFinite(ttl) || ttl < 60 || ttl > 14400) {
+        policyMessage('Override duration must be between 1 minute and 4 hours.', true);
+        return;
+      }
+      try {
+        await api(`/api/admin/devices/${encodeURIComponent(policyDeviceId)}/override`, {
+          method: 'POST',
+          body: JSON.stringify({
+            location_interval_seconds: Number(document.querySelector('#override-location').value),
+            sync_interval_seconds: Number(document.querySelector('#override-sync').value),
+            ttl_seconds: ttl
+          })
+        });
+        closePolicyDrawers();
+        await loadPolicyData();
+      } catch (error) {
+        policyMessage(error.message, true);
+      }
+    }
+
+    async function cancelOverride() {
+      try {
+        await api(`/api/admin/devices/${encodeURIComponent(policyDeviceId)}/override`, { method: 'DELETE' });
+        closePolicyDrawers();
+        await loadPolicyData();
+      } catch (error) {
+        policyMessage(error.message, true);
+      }
+    }
+
+    document.querySelector('#policy-back').addEventListener('click', () => navigate('dashboard'));
+    document.querySelector('#policy-drawer-scrim').addEventListener('click', closePolicyDrawers);
+    ['schedule-close', 'schedule-cancel'].forEach(id => document.querySelector(`#${id}`).addEventListener('click', closePolicyDrawers));
+    ['zone-policy-close', 'zone-policy-cancel'].forEach(id => document.querySelector(`#${id}`).addEventListener('click', closePolicyDrawers));
+    ['override-close', 'override-cancel'].forEach(id => document.querySelector(`#${id}`).addEventListener('click', closePolicyDrawers));
+    document.querySelector('#schedule-save').addEventListener('click', saveSchedule);
+    document.querySelector('#schedule-delete').addEventListener('click', deleteSchedule);
+    document.querySelector('#zone-policy-save').addEventListener('click', saveZonePolicy);
+    document.querySelector('#override-save').addEventListener('click', saveOverride);
+    document.querySelector('#override-return').addEventListener('click', cancelOverride);
+    document.querySelectorAll('[data-schedule-preset]').forEach(button => button.addEventListener('click', () => setSchedulePreset(button.dataset.schedulePreset)));
+    ['schedule-start', 'schedule-end'].forEach(id => document.querySelector(`#${id}`).addEventListener('input', updateScheduleOverlap));
+    document.querySelector('#zone-policy-steady-mode').addEventListener('change', updateZoneSteadyFields);
+    document.querySelector('#zone-policy-edit-shape').addEventListener('click', async () => {
+      const id = editingZonePolicyId;
+      closePolicyDrawers();
+      navigate('zones');
+      await loadZones();
+      const zone = allZones.find(item => item.id === id);
+      if (zone) openZoneEditor(zone);
+    });
+    document.querySelector('#override-ttl').addEventListener('change', event => {
+      document.querySelector('#override-custom-wrap').hidden = event.target.value !== 'custom';
+    });
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape') closePolicyDrawers();
+    });
 
     bootstrap();
   </script>

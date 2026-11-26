@@ -2,8 +2,9 @@
 set -euo pipefail
 
 project_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-temp_js="$(mktemp --suffix=.js)"
-trap 'rm -f "$temp_js"' EXIT
+temp_dir="$(mktemp -d "${TMPDIR:-/tmp}/webcheck.XXXXXX")"
+temp_js="$temp_dir/webcheck.js"
+trap 'rm -rf "$temp_dir"' EXIT
 python3 - "$project_root/web/index.html" > "$temp_js" <<'PY'
 from html.parser import HTMLParser
 import sys
