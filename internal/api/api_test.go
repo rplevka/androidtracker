@@ -1074,6 +1074,60 @@ func TestAdminCanCRUDSchedules(t *testing.T) {
 	}
 }
 
+func TestServerOverrideControllerValidatesDeadline(t *testing.T) {
+	repo := &fakeRepository{config: domain.DefaultConfig()}
+	server := New(repo, "admin-secret")
+	now := time.Now().UTC()
+	valid := domain.ManualOverride{
+		LocationIntervalSeconds: 15,
+		SyncIntervalSeconds:     30,
+		OverrideUntil:           now.Add(30 * time.Minute),
+		CreatedBy:               "mqtt",
+		Source:                  "mqtt",
+	}
+	device, err := server.SetOverride(context.Background(), "device-1", valid)
+	if err != nil {
+		t.Fatalf("set override: %v", err)
+	}
+	if repo.manualOverride == nil || !repo.manualOverride.OverrideUntil.Equal(valid.OverrideUntil) ||
+		device.ID != "device-1" {
+		t.Fatalf("override was not stored: %#v device=%#v", repo.manualOverride, device)
+	}
+
+	for _, test := range []struct {
+		name   string
+		mutate func(*domain.ManualOverride)
+	}{
+		{"past deadline", func(override *domain.ManualOverride) {
+			override.OverrideUntil = now.Add(-time.Minute)
+		}},
+		{"beyond four hours", func(override *domain.ManualOverride) {
+			override.OverrideUntil = now.Add(4*time.Hour + time.Minute)
+		}},
+		{"location interval out of range", func(override *domain.ManualOverride) {
+			override.LocationIntervalSeconds = 0
+		}},
+		{"sync interval out of range", func(override *domain.ManualOverride) {
+			override.SyncIntervalSeconds = 86401
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			invalid := valid
+			test.mutate(&invalid)
+			if _, err := server.SetOverride(context.Background(), "device-1", invalid); err == nil {
+				t.Fatal("expected override to be rejected")
+			}
+		})
+	}
+
+	if _, err := server.ClearOverride(context.Background(), "device-1"); err != nil {
+		t.Fatalf("clear override: %v", err)
+	}
+	if repo.manualOverride != nil {
+		t.Fatalf("override was not cleared: %#v", repo.manualOverride)
+	}
+}
+
 func TestAdminCanSetSafetyCapAndOverride(t *testing.T) {
 	repo := &fakeRepository{config: domain.DefaultConfig()}
 	publisher := &fakeMQTT{}

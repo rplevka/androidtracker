@@ -65,6 +65,8 @@ type Topics struct {
 	Telemetry     string
 	Config        string
 	ConfigSet     string
+	OverrideSet   string
+	OverrideClear string
 	Zone          string
 	Availability  string
 	DiscoveryPath string
@@ -80,6 +82,8 @@ func TopicsFor(settings domain.MQTTSettings, deviceID string) Topics {
 		Telemetry:     base + "/telemetry",
 		Config:        base + "/config",
 		ConfigSet:     base + "/config/set",
+		OverrideSet:   base + "/override/set",
+		OverrideClear: base + "/override/clear",
 		Zone:          base + "/zone",
 		Availability:  normalizeBaseTopic(settings.BaseTopic) + "/status",
 		DiscoveryPath: prefix,

@@ -1085,6 +1085,42 @@ type overrideRequest struct {
 	Source                  string     `json:"source"`
 }
 
+// invalidOverrideError marks an override rejected before it reached the store.
+type invalidOverrideError struct {
+	err error
+}
+
+func (e invalidOverrideError) Error() string { return e.err.Error() }
+func (e invalidOverrideError) Unwrap() error { return e.err }
+
+// SetOverride validates and stores a manual override. HTTP and MQTT commands
+// use this method so both enforce the same interval and deadline limits.
+func (s *Server) SetOverride(ctx context.Context, deviceID string, override domain.ManualOverride) (domain.Device, error) {
+	if err := validateOverride(override, time.Now().UTC()); err != nil {
+		return domain.Device{}, invalidOverrideError{err: err}
+	}
+	return s.repo.SetOverride(ctx, deviceID, override)
+}
+
+// ClearOverride removes the device's manual override.
+func (s *Server) ClearOverride(ctx context.Context, deviceID string) (domain.Device, error) {
+	return s.repo.ClearOverride(ctx, deviceID)
+}
+
+func validateOverride(override domain.ManualOverride, now time.Time) error {
+	if override.LocationIntervalSeconds < 1 || override.LocationIntervalSeconds > overrideMaxIntervalSeconds ||
+		override.SyncIntervalSeconds < 1 || override.SyncIntervalSeconds > overrideMaxIntervalSeconds {
+		return errors.New("override intervals must be between 1 and 86400 seconds")
+	}
+	if !override.OverrideUntil.After(now) {
+		return errors.New("override_until must be in the future")
+	}
+	if override.OverrideUntil.After(now.Add(overrideMaxTTLSeconds * time.Second)) {
+		return errors.New("override_until must be at most 4 hours ahead")
+	}
+	return nil
+}
+
 func (s *Server) setOverride(w http.ResponseWriter, r *http.Request) {
 	var request overrideRequest
 	if !decodeJSON(w, r, &request) {
@@ -1095,12 +1131,17 @@ func (s *Server) setOverride(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	device, err := s.repo.SetOverride(r.Context(), r.PathValue("id"), override)
-	if errors.Is(err, store.ErrNotFound) {
-		writeError(w, http.StatusNotFound, "device not found")
-		return
-	}
+	device, err := s.SetOverride(r.Context(), r.PathValue("id"), override)
 	if err != nil {
+		var invalid invalidOverrideError
+		if errors.As(err, &invalid) {
+			writeError(w, http.StatusBadRequest, invalid.Error())
+			return
+		}
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "device not found")
+			return
+		}
 		writeError(w, http.StatusInternalServerError, "could not set override")
 		return
 	}
@@ -1111,7 +1152,7 @@ func (s *Server) setOverride(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) clearOverride(w http.ResponseWriter, r *http.Request) {
-	device, err := s.repo.ClearOverride(r.Context(), r.PathValue("id"))
+	device, err := s.ClearOverride(r.Context(), r.PathValue("id"))
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "device not found")
 		return
@@ -1145,10 +1186,6 @@ func validateSafetyCapInput(safetyCap domain.SafetyCap) error {
 }
 
 func normalizeOverride(request overrideRequest, createdBy string) (domain.ManualOverride, error) {
-	if request.LocationIntervalSeconds < 1 || request.LocationIntervalSeconds > overrideMaxIntervalSeconds ||
-		request.SyncIntervalSeconds < 1 || request.SyncIntervalSeconds > overrideMaxIntervalSeconds {
-		return domain.ManualOverride{}, errors.New("override intervals must be between 1 and 86400 seconds")
-	}
 	if request.TTLSeconds != nil && (*request.TTLSeconds < overrideMinTTLSeconds ||
 		*request.TTLSeconds > overrideMaxTTLSeconds) {
 		return domain.ManualOverride{}, errors.New("ttl_seconds must be between 60 and 14400")
@@ -1169,12 +1206,6 @@ func normalizeOverride(request overrideRequest, createdBy string) (domain.Manual
 		until = now.Add(time.Duration(*request.TTLSeconds) * time.Second)
 	default:
 		until = now.Add(overrideDefaultTTLSeconds * time.Second)
-	}
-	if !until.After(now) {
-		return domain.ManualOverride{}, errors.New("override_until must be in the future")
-	}
-	if until.After(now.Add(overrideMaxTTLSeconds * time.Second)) {
-		return domain.ManualOverride{}, errors.New("override_until must be at most 4 hours ahead")
 	}
 	source := strings.TrimSpace(request.Source)
 	if source == "" {

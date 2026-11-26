@@ -148,6 +148,18 @@ func TestTopicSanitization(t *testing.T) {
 	}
 }
 
+func TestDiscoveryOverrideCommandTopics(t *testing.T) {
+	settings := domain.DefaultMQTTSettings()
+	settings.BaseTopic = "kidstracker"
+	topics := TopicsFor(settings, "abc123")
+	if topics.OverrideSet != "kidstracker/abc123/override/set" {
+		t.Fatalf("override set topic = %q", topics.OverrideSet)
+	}
+	if topics.OverrideClear != "kidstracker/abc123/override/clear" {
+		t.Fatalf("override clear topic = %q", topics.OverrideClear)
+	}
+}
+
 func TestDiscoveryPublishesWritableConfigControls(t *testing.T) {
 	settings := domain.DefaultMQTTSettings()
 	settings.BaseTopic = "kidstracker"
