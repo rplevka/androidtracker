@@ -226,6 +226,9 @@ type ZoneInput struct {
 	CooldownSeconds *int             `json:"cooldown_seconds"`
 }
 
+// ZonePatch contains optional zone fields. OnEnter and OnExit replace the
+// entire boost object when present; omitted nested boost fields take their
+// defaults instead of inheriting the current boost values.
 type ZonePatch struct {
 	Name            *string          `json:"name"`
 	Kind            *string          `json:"kind"`

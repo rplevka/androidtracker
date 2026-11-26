@@ -578,6 +578,80 @@ func (s *Server) refreshDeviceZones(ctx context.Context, deviceIDs []string) {
 	}
 }
 
+const (
+	zoneMaxPriority                 = 1000
+	zoneMaxIntervalSeconds          = 86400
+	zoneDefaultCooldownSeconds      = 300
+	zoneMaxCooldownSeconds          = 86400
+	zoneDefaultBoostSeconds         = 600
+	zoneDefaultBoostLocationSeconds = 10
+	zoneDefaultBoostSyncSeconds     = 30
+	zoneSteadyStateInherit          = "inherit"
+	zoneSteadyStateCustom           = "custom"
+)
+
+func defaultZoneBoost() domain.ZoneBoost {
+	return domain.ZoneBoost{
+		Seconds:                 zoneDefaultBoostSeconds,
+		LocationIntervalSeconds: zoneDefaultBoostLocationSeconds,
+		SyncIntervalSeconds:     zoneDefaultBoostSyncSeconds,
+	}
+}
+
+// normalizeZoneSteadyState validates a steady-state policy in place. An empty
+// mode defaults to inherit, and custom mode requires both intervals.
+func normalizeZoneSteadyState(state *domain.ZoneSteadyState) error {
+	state.Mode = strings.ToLower(strings.TrimSpace(state.Mode))
+	if state.Mode == "" {
+		state.Mode = zoneSteadyStateInherit
+	}
+	switch state.Mode {
+	case zoneSteadyStateInherit:
+		return nil
+	case zoneSteadyStateCustom:
+		if state.LocationIntervalSeconds == nil || state.SyncIntervalSeconds == nil {
+			return errors.New("custom zone steady state requires location and sync intervals")
+		}
+		if *state.LocationIntervalSeconds < 1 || *state.LocationIntervalSeconds > zoneMaxIntervalSeconds ||
+			*state.SyncIntervalSeconds < 1 || *state.SyncIntervalSeconds > zoneMaxIntervalSeconds {
+			return errors.New("zone steady state intervals must be between 1 and 86400 seconds")
+		}
+		return nil
+	default:
+		return errors.New("zone steady state mode must be inherit or custom")
+	}
+}
+
+// normalizeZoneBoost validates a boost in place. Disabled boosts may omit
+// values, which fall back to the defaults. Enabled boosts must specify every
+// value in 1..86400.
+func normalizeZoneBoost(boost *domain.ZoneBoost) error {
+	if boost.Enabled {
+		if boost.Seconds < 1 || boost.Seconds > zoneMaxIntervalSeconds ||
+			boost.LocationIntervalSeconds < 1 || boost.LocationIntervalSeconds > zoneMaxIntervalSeconds ||
+			boost.SyncIntervalSeconds < 1 || boost.SyncIntervalSeconds > zoneMaxIntervalSeconds {
+			return errors.New("enabled zone boost requires boost seconds and intervals between 1 and 86400")
+		}
+		return nil
+	}
+	fallback := defaultZoneBoost()
+	if boost.Seconds == 0 {
+		boost.Seconds = fallback.Seconds
+	}
+	if boost.LocationIntervalSeconds == 0 {
+		boost.LocationIntervalSeconds = fallback.LocationIntervalSeconds
+	}
+	if boost.SyncIntervalSeconds == 0 {
+		boost.SyncIntervalSeconds = fallback.SyncIntervalSeconds
+	}
+	if boost.Seconds < 1 || boost.Seconds > zoneMaxIntervalSeconds ||
+		boost.LocationIntervalSeconds < 1 || boost.LocationIntervalSeconds > zoneMaxIntervalSeconds ||
+		boost.SyncIntervalSeconds < 1 || boost.SyncIntervalSeconds > zoneMaxIntervalSeconds {
+		return errors.New("zone boost seconds and intervals must be between 1 and 86400")
+	}
+	return nil
+}
+
 func normalizeZoneInput(input *domain.ZoneInput) error {
 	input.Name = strings.TrimSpace(input.Name)
 	if len(input.Name) < 1 || len(input.Name) > 120 {
@@ -610,6 +684,44 @@ func normalizeZoneInput(input *domain.ZoneInput) error {
 	}
 	if *input.DwellSeconds < 0 || *input.DwellSeconds > 86400 {
 		return errors.New("zone dwell must be between 0 and 86400 seconds")
+	}
+	if input.Priority == nil {
+		value := 0
+		input.Priority = &value
+	}
+	if *input.Priority < 0 || *input.Priority > zoneMaxPriority {
+		return errors.New("zone priority must be between 0 and 1000")
+	}
+	if input.AllowedArea == nil {
+		value := false
+		input.AllowedArea = &value
+	}
+	if input.SteadyState == nil {
+		input.SteadyState = &domain.ZoneSteadyState{Mode: zoneSteadyStateInherit}
+	}
+	if err := normalizeZoneSteadyState(input.SteadyState); err != nil {
+		return err
+	}
+	if input.OnEnter == nil {
+		boost := defaultZoneBoost()
+		input.OnEnter = &boost
+	}
+	if err := normalizeZoneBoost(input.OnEnter); err != nil {
+		return err
+	}
+	if input.OnExit == nil {
+		boost := defaultZoneBoost()
+		input.OnExit = &boost
+	}
+	if err := normalizeZoneBoost(input.OnExit); err != nil {
+		return err
+	}
+	if input.CooldownSeconds == nil {
+		value := zoneDefaultCooldownSeconds
+		input.CooldownSeconds = &value
+	}
+	if *input.CooldownSeconds < 0 || *input.CooldownSeconds > zoneMaxCooldownSeconds {
+		return errors.New("zone cooldown must be between 0 and 86400 seconds")
 	}
 	if !validZoneGeometryJSON(input.Geometry) {
 		return errors.New("zone geometry must be a GeoJSON Polygon or MultiPolygon")
@@ -648,6 +760,30 @@ func normalizeZonePatch(patch *domain.ZonePatch) error {
 	}
 	if patch.DwellSeconds != nil && (*patch.DwellSeconds < 0 || *patch.DwellSeconds > 86400) {
 		return errors.New("zone dwell must be between 0 and 86400 seconds")
+	}
+	if patch.Priority != nil && (*patch.Priority < 0 || *patch.Priority > zoneMaxPriority) {
+		return errors.New("zone priority must be between 0 and 1000")
+	}
+	if patch.SteadyState != nil {
+		if err := normalizeZoneSteadyState(patch.SteadyState); err != nil {
+			return err
+		}
+	}
+	// A supplied boost replaces the whole nested object. Omitted boost fields
+	// are normalized to their defaults instead of being inherited from the
+	// current boost; callers should send the full object.
+	if patch.OnEnter != nil {
+		if err := normalizeZoneBoost(patch.OnEnter); err != nil {
+			return err
+		}
+	}
+	if patch.OnExit != nil {
+		if err := normalizeZoneBoost(patch.OnExit); err != nil {
+			return err
+		}
+	}
+	if patch.CooldownSeconds != nil && (*patch.CooldownSeconds < 0 || *patch.CooldownSeconds > zoneMaxCooldownSeconds) {
+		return errors.New("zone cooldown must be between 0 and 86400 seconds")
 	}
 	if len(patch.Geometry) > 0 && string(patch.Geometry) != "null" && !validZoneGeometryJSON(patch.Geometry) {
 		return errors.New("zone geometry must be a GeoJSON Polygon or MultiPolygon")

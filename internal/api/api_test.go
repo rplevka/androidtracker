@@ -78,14 +78,52 @@ func (f *fakeRepository) GetZone(_ context.Context, id string) (domain.Zone, err
 	}
 	return domain.Zone{}, store.ErrNotFound
 }
+func fakeZoneBoostDefaults(boost domain.ZoneBoost) domain.ZoneBoost {
+	if boost.Seconds == 0 {
+		boost.Seconds = 600
+	}
+	if boost.LocationIntervalSeconds == 0 {
+		boost.LocationIntervalSeconds = 10
+	}
+	if boost.SyncIntervalSeconds == 0 {
+		boost.SyncIntervalSeconds = 30
+	}
+	return boost
+}
+
 func (f *fakeRepository) CreateZone(_ context.Context, id string, input domain.ZoneInput) (domain.Zone, error) {
 	zone := domain.Zone{ID: id, Name: input.Name, Kind: input.Kind, Color: input.Color,
-		Geometry: input.Geometry, DeviceIDs: input.DeviceIDs}
+		Geometry: input.Geometry, DeviceIDs: input.DeviceIDs,
+		SteadyState:     domain.ZoneSteadyState{Mode: "inherit"},
+		OnEnter:         fakeZoneBoostDefaults(domain.ZoneBoost{}),
+		OnExit:          fakeZoneBoostDefaults(domain.ZoneBoost{}),
+		CooldownSeconds: 300}
 	if input.HysteresisM != nil {
 		zone.HysteresisM = *input.HysteresisM
 	}
 	if input.DwellSeconds != nil {
 		zone.DwellSeconds = *input.DwellSeconds
+	}
+	if input.Priority != nil {
+		zone.Priority = *input.Priority
+	}
+	if input.AllowedArea != nil {
+		zone.AllowedArea = *input.AllowedArea
+	}
+	if input.SteadyState != nil {
+		zone.SteadyState = *input.SteadyState
+		if zone.SteadyState.Mode == "" {
+			zone.SteadyState.Mode = "inherit"
+		}
+	}
+	if input.OnEnter != nil {
+		zone.OnEnter = fakeZoneBoostDefaults(*input.OnEnter)
+	}
+	if input.OnExit != nil {
+		zone.OnExit = fakeZoneBoostDefaults(*input.OnExit)
+	}
+	if input.CooldownSeconds != nil {
+		zone.CooldownSeconds = *input.CooldownSeconds
 	}
 	f.zones = append(f.zones, zone)
 	return zone, nil
@@ -109,6 +147,27 @@ func (f *fakeRepository) UpdateZone(_ context.Context, id string, patch domain.Z
 		}
 		if patch.DeviceIDs != nil {
 			zone.DeviceIDs = *patch.DeviceIDs
+		}
+		if patch.Priority != nil {
+			zone.Priority = *patch.Priority
+		}
+		if patch.AllowedArea != nil {
+			zone.AllowedArea = *patch.AllowedArea
+		}
+		if patch.SteadyState != nil {
+			zone.SteadyState = *patch.SteadyState
+			if zone.SteadyState.Mode == "" {
+				zone.SteadyState.Mode = "inherit"
+			}
+		}
+		if patch.OnEnter != nil {
+			zone.OnEnter = fakeZoneBoostDefaults(*patch.OnEnter)
+		}
+		if patch.OnExit != nil {
+			zone.OnExit = fakeZoneBoostDefaults(*patch.OnExit)
+		}
+		if patch.CooldownSeconds != nil {
+			zone.CooldownSeconds = *patch.CooldownSeconds
 		}
 		f.zones[index] = zone
 		return zone, zone.DeviceIDs, nil
@@ -706,6 +765,191 @@ func TestAdminCanUpdateAndDeleteZone(t *testing.T) {
 	server.ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusOK || repo.deletedZoneID != "zone-1" {
 		t.Fatalf("delete status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+}
+
+func TestAdminCanCreateZoneWithPolicy(t *testing.T) {
+	repo := &fakeRepository{}
+	server := New(repo, "admin-secret")
+	body := `{"name":"School","kind":"school","geometry":{"type":"Polygon","coordinates":[[[0,0],[0,1],[1,1],[0,0]]]},"priority":20,"allowed_area":true,"cooldown_seconds":300,"on_enter":{"boost_enabled":true,"boost_seconds":600,"location_interval_seconds":10,"sync_interval_seconds":30}}`
+	request := httptest.NewRequest(http.MethodPost, "/api/admin/zones", strings.NewReader(body))
+	request.Header.Set("Authorization", "Bearer admin-secret")
+	recorder := httptest.NewRecorder()
+	server.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusCreated {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	var response struct {
+		Zone domain.Zone `json:"zone"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	zone := response.Zone
+	if zone.Priority != 20 || !zone.AllowedArea || zone.CooldownSeconds != 300 {
+		t.Fatalf("zone policy = %#v", zone)
+	}
+	if !zone.OnEnter.Enabled || zone.OnEnter.Seconds != 600 ||
+		zone.OnEnter.LocationIntervalSeconds != 10 || zone.OnEnter.SyncIntervalSeconds != 30 {
+		t.Fatalf("on_enter boost = %#v", zone.OnEnter)
+	}
+	if len(repo.zones) != 1 || repo.zones[0].Priority != 20 || !repo.zones[0].AllowedArea {
+		t.Fatalf("policy not stored: %#v", repo.zones)
+	}
+}
+
+func TestAdminCanCreateZoneWithDefaultPolicy(t *testing.T) {
+	repo := &fakeRepository{}
+	server := New(repo, "admin-secret")
+	body := `{"name":"Home","geometry":{"type":"Polygon","coordinates":[[[0,0],[0,1],[1,1],[0,0]]]}}`
+	request := httptest.NewRequest(http.MethodPost, "/api/admin/zones", strings.NewReader(body))
+	request.Header.Set("Authorization", "Bearer admin-secret")
+	recorder := httptest.NewRecorder()
+	server.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusCreated {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	var response struct {
+		Zone domain.Zone `json:"zone"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	zone := response.Zone
+	if zone.Priority != 0 || zone.AllowedArea || zone.CooldownSeconds != 300 || zone.SteadyState.Mode != "inherit" {
+		t.Fatalf("default policy = %#v", zone)
+	}
+	for name, boost := range map[string]domain.ZoneBoost{"on_enter": zone.OnEnter, "on_exit": zone.OnExit} {
+		if boost.Enabled || boost.Seconds != 600 || boost.LocationIntervalSeconds != 10 || boost.SyncIntervalSeconds != 30 {
+			t.Fatalf("default %s boost = %#v", name, boost)
+		}
+	}
+}
+
+func TestAdminCanCreateZoneWithCustomSteadyState(t *testing.T) {
+	repo := &fakeRepository{}
+	server := New(repo, "admin-secret")
+	body := `{"name":"School","geometry":{"type":"Polygon","coordinates":[[[0,0],[0,1],[1,1],[0,0]]]},"steady_state":{"mode":"custom","location_interval_seconds":15,"sync_interval_seconds":45}}`
+	request := httptest.NewRequest(http.MethodPost, "/api/admin/zones", strings.NewReader(body))
+	request.Header.Set("Authorization", "Bearer admin-secret")
+	recorder := httptest.NewRecorder()
+	server.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusCreated {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	var response struct {
+		Zone domain.Zone `json:"zone"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	steady := response.Zone.SteadyState
+	if steady.Mode != "custom" || steady.LocationIntervalSeconds == nil ||
+		*steady.LocationIntervalSeconds != 15 || steady.SyncIntervalSeconds == nil ||
+		*steady.SyncIntervalSeconds != 45 {
+		t.Fatalf("steady state = %#v", steady)
+	}
+}
+
+func TestZonePolicyValidation(t *testing.T) {
+	geometry := `"geometry":{"type":"Polygon","coordinates":[[[0,0],[0,1],[1,1],[0,0]]]}`
+	cases := []struct {
+		name string
+		body string
+	}{
+		{
+			name: "priority above maximum",
+			body: `{"name":"School",` + geometry + `,"priority":1001}`,
+		},
+		{
+			name: "priority below minimum",
+			body: `{"name":"School",` + geometry + `,"priority":-1}`,
+		},
+		{
+			name: "negative cooldown",
+			body: `{"name":"School",` + geometry + `,"cooldown_seconds":-1}`,
+		},
+		{
+			name: "custom steady state without intervals",
+			body: `{"name":"School",` + geometry + `,"steady_state":{"mode":"custom"}}`,
+		},
+		{
+			name: "enabled boost with zero seconds",
+			body: `{"name":"School",` + geometry + `,"on_enter":{"boost_enabled":true,"boost_seconds":0,"location_interval_seconds":10,"sync_interval_seconds":30}}`,
+		},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			server := New(&fakeRepository{}, "admin-secret")
+			request := httptest.NewRequest(http.MethodPost, "/api/admin/zones", strings.NewReader(testCase.body))
+			request.Header.Set("Authorization", "Bearer admin-secret")
+			recorder := httptest.NewRecorder()
+			server.ServeHTTP(recorder, request)
+			if recorder.Code != http.StatusBadRequest {
+				t.Fatalf("status = %d, want %d, body = %s", recorder.Code, http.StatusBadRequest, recorder.Body.String())
+			}
+		})
+	}
+}
+
+func TestAdminPatchZonePolicyPreservesUnrelatedFields(t *testing.T) {
+	steadyLocation, steadySync := 15, 45
+	onEnter := domain.ZoneBoost{Enabled: true, Seconds: 600, LocationIntervalSeconds: 10, SyncIntervalSeconds: 30}
+	onExit := domain.ZoneBoost{Enabled: true, Seconds: 300, LocationIntervalSeconds: 20, SyncIntervalSeconds: 60}
+	repo := &fakeRepository{zones: []domain.Zone{{
+		ID: "zone-1", Name: "School", Priority: 20, AllowedArea: false,
+		SteadyState: domain.ZoneSteadyState{
+			Mode: "custom", LocationIntervalSeconds: &steadyLocation, SyncIntervalSeconds: &steadySync,
+		},
+		OnEnter: onEnter, OnExit: onExit, CooldownSeconds: 120,
+	}}}
+	server := New(repo, "admin-secret")
+	request := httptest.NewRequest(http.MethodPatch, "/api/admin/zones/zone-1", strings.NewReader(`{"allowed_area":true}`))
+	request.Header.Set("Authorization", "Bearer admin-secret")
+	recorder := httptest.NewRecorder()
+	server.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	zone := repo.zones[0]
+	if !zone.AllowedArea || zone.Priority != 20 || zone.CooldownSeconds != 120 {
+		t.Fatalf("top-level policy fields = %#v", zone)
+	}
+	if zone.SteadyState.Mode != "custom" || zone.SteadyState.LocationIntervalSeconds == nil ||
+		*zone.SteadyState.LocationIntervalSeconds != 15 || zone.SteadyState.SyncIntervalSeconds == nil ||
+		*zone.SteadyState.SyncIntervalSeconds != 45 {
+		t.Fatalf("steady state was not preserved: %#v", zone.SteadyState)
+	}
+	if zone.OnEnter != onEnter || zone.OnExit != onExit {
+		t.Fatalf("boosts were not preserved: enter=%#v exit=%#v", zone.OnEnter, zone.OnExit)
+	}
+}
+
+func TestAdminPatchZoneReplacesWholeBoostObject(t *testing.T) {
+	onExit := domain.ZoneBoost{Enabled: true, Seconds: 300, LocationIntervalSeconds: 20, SyncIntervalSeconds: 60}
+	repo := &fakeRepository{zones: []domain.Zone{{
+		ID: "zone-1", Name: "School",
+		OnEnter: domain.ZoneBoost{Enabled: true, Seconds: 120, LocationIntervalSeconds: 5, SyncIntervalSeconds: 15},
+		OnExit:  onExit,
+	}}}
+	server := New(repo, "admin-secret")
+	// A patch for a boost replaces the whole nested object. Omitted boost
+	// fields are normalized to their defaults; they are not copied from the
+	// existing boost. The admin UI always sends the full nested object.
+	request := httptest.NewRequest(http.MethodPatch, "/api/admin/zones/zone-1", strings.NewReader(`{"on_enter":{"boost_enabled":false}}`))
+	request.Header.Set("Authorization", "Bearer admin-secret")
+	recorder := httptest.NewRecorder()
+	server.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	zone := repo.zones[0]
+	if zone.OnEnter.Enabled || zone.OnEnter.Seconds != 600 ||
+		zone.OnEnter.LocationIntervalSeconds != 10 || zone.OnEnter.SyncIntervalSeconds != 30 {
+		t.Fatalf("on_enter boost was not wholly replaced with defaults: %#v", zone.OnEnter)
+	}
+	if zone.OnExit != onExit {
+		t.Fatalf("unrelated on_exit boost changed: %#v", zone.OnExit)
 	}
 }
 
