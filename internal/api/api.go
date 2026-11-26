@@ -257,7 +257,18 @@ func (s *Server) getConfig(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "could not load device configuration")
 		return
 	}
-	configTag := configETag(config)
+	override := device.ManualOverride
+	if override != nil && !override.ActiveAt(time.Now().UTC()) {
+		override = nil
+	}
+	deviceConfig := domain.DeviceConfig{
+		Config:             config,
+		Schedules:          device.Schedules,
+		SafetyCap:          device.SafetyCap,
+		ManualOverride:     override,
+		PolicyCapabilities: []string{"schedules", "zones_v2", "manual_override"},
+	}
+	configTag := configETag(deviceConfig)
 	zonesTag := domain.ZonesETag(device.Zones)
 	w.Header().Set("ETag", configTag)
 	w.Header().Set("X-Zones-ETag", zonesTag)
@@ -266,7 +277,7 @@ func (s *Server) getConfig(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
-	writeJSON(w, http.StatusOK, config)
+	writeJSON(w, http.StatusOK, deviceConfig)
 }
 
 func (s *Server) getDeviceZones(w http.ResponseWriter, r *http.Request) {
@@ -286,11 +297,9 @@ func (s *Server) getDeviceZones(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"etag": etag, "zones": zones})
 }
 
-func configETag(config domain.Config) string {
-	payload := fmt.Sprintf("%t|%d|%d|%d|%d|%.3f|%d", config.Enabled,
-		config.LocationIntervalSeconds, config.SyncIntervalSeconds, config.SleepDurationSeconds,
-		config.GPSTimeoutSeconds, config.MinDistanceMeters, config.Version)
-	sum := crc32.Checksum([]byte(payload), crc32.MakeTable(crc32.Castagnoli))
+func configETag(config domain.DeviceConfig) string {
+	payload, _ := json.Marshal(config)
+	sum := crc32.Checksum(payload, crc32.MakeTable(crc32.Castagnoli))
 	return fmt.Sprintf(`W/"cfg-%d-%08x"`, config.Version, sum)
 }
 

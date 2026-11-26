@@ -77,7 +77,13 @@ func (p *Postgres) CreateDevice(ctx context.Context, id, name, enrollmentHash st
 	).Scan(&d.ID, &d.Name, &d.Activated, &d.CreatedAt, &d.Config.Enabled,
 		&d.Config.LocationIntervalSeconds, &d.Config.SyncIntervalSeconds, &d.Config.SleepDurationSeconds,
 		&d.Config.GPSTimeoutSeconds, &d.Config.MinDistanceMeters, &d.Config.Version)
-	return d, err
+	if err != nil {
+		return domain.Device{}, err
+	}
+	if err := p.hydrateDevicePolicy(ctx, &d); err != nil {
+		return domain.Device{}, err
+	}
+	return d, nil
 }
 
 func (p *Postgres) Enroll(ctx context.Context, enrollmentHash, tokenHash string) (domain.Device, error) {
@@ -96,7 +102,13 @@ func (p *Postgres) Enroll(ctx context.Context, enrollmentHash, tokenHash string)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Device{}, ErrInvalidEnrollment
 	}
-	return d, err
+	if err != nil {
+		return domain.Device{}, err
+	}
+	if err := p.hydrateDevicePolicy(ctx, &d); err != nil {
+		return domain.Device{}, err
+	}
+	return d, nil
 }
 
 func (p *Postgres) DeviceByToken(ctx context.Context, tokenHash string) (domain.Device, error) {
@@ -121,6 +133,9 @@ func (p *Postgres) DeviceByToken(ctx context.Context, tokenHash string) (domain.
 	}
 	d.Zones = zones
 	d.ZonesETag = domain.ZonesETag(zones)
+	if err := p.hydrateDevicePolicy(ctx, &d); err != nil {
+		return domain.Device{}, err
+	}
 	return d, nil
 }
 
@@ -1165,6 +1180,10 @@ func (p *Postgres) DeleteSchedule(ctx context.Context, deviceID, scheduleID stri
 }
 
 func (p *Postgres) GetDevicePolicy(ctx context.Context, deviceID string) (domain.DevicePolicy, error) {
+	return p.devicePolicy(ctx, deviceID)
+}
+
+func (p *Postgres) devicePolicy(ctx context.Context, deviceID string) (domain.DevicePolicy, error) {
 	var policy domain.DevicePolicy
 	err := p.pool.QueryRow(ctx, `SELECT safety_cap_enabled, safety_cap_location_interval_seconds,
 		safety_cap_sync_interval_seconds FROM devices WHERE id = $1`, deviceID).
@@ -1187,6 +1206,17 @@ func (p *Postgres) GetDevicePolicy(ctx context.Context, deviceID string) (domain
 	policy.Schedules = schedules
 	policy.ManualOverride = override
 	return policy, nil
+}
+
+func (p *Postgres) hydrateDevicePolicy(ctx context.Context, device *domain.Device) error {
+	policy, err := p.devicePolicy(ctx, device.ID)
+	if err != nil {
+		return err
+	}
+	device.Schedules = policy.Schedules
+	device.SafetyCap = policy.SafetyCap
+	device.ManualOverride = policy.ManualOverride
+	return nil
 }
 
 func (p *Postgres) activeOverride(ctx context.Context, deviceID string) (*domain.ManualOverride, error) {
@@ -1336,6 +1366,9 @@ func (p *Postgres) deviceByID(ctx context.Context, deviceID string) (domain.Devi
 	}
 	d.Zones = zones
 	d.ZonesETag = domain.ZonesETag(zones)
+	if err := p.hydrateDevicePolicy(ctx, &d); err != nil {
+		return domain.Device{}, err
+	}
 	return d, nil
 }
 
@@ -1676,7 +1709,15 @@ func (p *Postgres) ListDevices(ctx context.Context) ([]domain.Device, error) {
 		}
 		devices = append(devices, d)
 	}
-	return devices, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for index := range devices {
+		if err := p.hydrateDevicePolicy(ctx, &devices[index]); err != nil {
+			return nil, err
+		}
+	}
+	return devices, nil
 }
 
 func (p *Postgres) UpdateConfig(ctx context.Context, deviceID string, config domain.Config) (domain.Device, error) {
@@ -1704,6 +1745,9 @@ func (p *Postgres) UpdateConfig(ctx context.Context, deviceID string, config dom
 	}
 	d.Zones = zones
 	d.ZonesETag = domain.ZonesETag(zones)
+	if err := p.hydrateDevicePolicy(ctx, &d); err != nil {
+		return domain.Device{}, err
+	}
 	return d, nil
 }
 

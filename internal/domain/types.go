@@ -353,22 +353,25 @@ type Telemetry struct {
 }
 
 type Device struct {
-	ID               string     `json:"id"`
-	Name             string     `json:"name"`
-	Activated        bool       `json:"activated"`
-	Revoked          bool       `json:"revoked"`
-	CreatedAt        time.Time  `json:"created_at"`
-	LastSeen         *time.Time `json:"last_seen,omitempty"`
-	BatteryPercent   *int       `json:"battery_percent,omitempty"`
-	Charging         *bool      `json:"charging,omitempty"`
-	Config           Config     `json:"config"`
-	AppliedConfig    *Config    `json:"applied_config,omitempty"`
-	AppliedAt        *time.Time `json:"applied_at,omitempty"`
-	Zones            []Zone     `json:"zones,omitempty"`
-	ZonesETag        string     `json:"zones_etag,omitempty"`
-	AppliedZonesETag *string    `json:"applied_zones_etag,omitempty"`
-	AppliedZonesAt   *time.Time `json:"applied_zones_at,omitempty"`
-	CurrentLocation  *Location  `json:"current_location,omitempty"`
+	ID               string          `json:"id"`
+	Name             string          `json:"name"`
+	Activated        bool            `json:"activated"`
+	Revoked          bool            `json:"revoked"`
+	CreatedAt        time.Time       `json:"created_at"`
+	LastSeen         *time.Time      `json:"last_seen,omitempty"`
+	BatteryPercent   *int            `json:"battery_percent,omitempty"`
+	Charging         *bool           `json:"charging,omitempty"`
+	Config           Config          `json:"config"`
+	AppliedConfig    *Config         `json:"applied_config,omitempty"`
+	AppliedAt        *time.Time      `json:"applied_at,omitempty"`
+	Zones            []Zone          `json:"zones,omitempty"`
+	ZonesETag        string          `json:"zones_etag,omitempty"`
+	AppliedZonesETag *string         `json:"applied_zones_etag,omitempty"`
+	AppliedZonesAt   *time.Time      `json:"applied_zones_at,omitempty"`
+	Schedules        []Schedule      `json:"schedules"`
+	SafetyCap        SafetyCap       `json:"safety_cap"`
+	ManualOverride   *ManualOverride `json:"manual_override"`
+	CurrentLocation  *Location       `json:"current_location,omitempty"`
 }
 
 type MQTTSettings struct {

@@ -8,6 +8,7 @@ import (
 	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -40,20 +41,28 @@ type fakeRepository struct {
 	zonePresences    []domain.ZonePresence
 }
 
+func (f *fakeRepository) withPolicy(device domain.Device) domain.Device {
+	policy := f.policy()
+	device.Schedules = policy.Schedules
+	device.SafetyCap = policy.SafetyCap
+	device.ManualOverride = policy.ManualOverride
+	return device
+}
+
 func (f *fakeRepository) Ping(context.Context) error { return nil }
 func (f *fakeRepository) CreateDevice(_ context.Context, id, name, _ string, config domain.Config) (domain.Device, error) {
 	f.lastID, f.config = id, config
-	return domain.Device{ID: id, Name: name, Config: config}, nil
+	return f.withPolicy(domain.Device{ID: id, Name: name, Config: config}), nil
 }
 func (f *fakeRepository) Enroll(_ context.Context, _, _ string) (domain.Device, error) {
-	return domain.Device{ID: "device-1", Activated: true, Config: f.config}, nil
+	return f.withPolicy(domain.Device{ID: "device-1", Activated: true, Config: f.config}), nil
 }
 func (f *fakeRepository) DeviceByToken(_ context.Context, token string) (domain.Device, error) {
 	if token != digest("device-token") {
 		return domain.Device{}, store.ErrNotFound
 	}
 	zones := f.zones
-	return domain.Device{ID: "device-1", Zones: zones, ZonesETag: domain.ZonesETag(zones)}, nil
+	return f.withPolicy(domain.Device{ID: "device-1", Zones: zones, ZonesETag: domain.ZonesETag(zones)}), nil
 }
 func (f *fakeRepository) RecordHeartbeat(_ context.Context, _ string, battery *int, charging *bool) error {
 	f.battery, f.charging = battery, charging
@@ -229,7 +238,7 @@ func (f *fakeRepository) DeleteSchedule(_ context.Context, deviceID, scheduleID 
 	}
 	return store.ErrNotFound
 }
-func (f *fakeRepository) GetDevicePolicy(context.Context, string) (domain.DevicePolicy, error) {
+func (f *fakeRepository) policy() domain.DevicePolicy {
 	schedules := make([]domain.Schedule, len(f.schedules))
 	copy(schedules, f.schedules)
 	safetyCap := f.safetyCap
@@ -241,7 +250,11 @@ func (f *fakeRepository) GetDevicePolicy(context.Context, string) (domain.Device
 		value := *f.manualOverride
 		override = &value
 	}
-	return domain.DevicePolicy{Schedules: schedules, SafetyCap: safetyCap, ManualOverride: override}, nil
+	return domain.DevicePolicy{Schedules: schedules, SafetyCap: safetyCap, ManualOverride: override}
+}
+
+func (f *fakeRepository) GetDevicePolicy(context.Context, string) (domain.DevicePolicy, error) {
+	return f.policy(), nil
 }
 func (f *fakeRepository) ListDeviceZoneStates(context.Context, string) ([]domain.ZonePresence, error) {
 	states := make([]domain.ZonePresence, len(f.zonePresences))
@@ -251,18 +264,18 @@ func (f *fakeRepository) ListDeviceZoneStates(context.Context, string) ([]domain
 func (f *fakeRepository) UpdateSafetyCap(_ context.Context, deviceID string, safetyCap domain.SafetyCap) (domain.Device, error) {
 	f.safetyCap = safetyCap
 	f.config.Version++
-	return domain.Device{ID: deviceID, Config: f.config}, nil
+	return f.withPolicy(domain.Device{ID: deviceID, Config: f.config}), nil
 }
 func (f *fakeRepository) SetOverride(_ context.Context, deviceID string, override domain.ManualOverride) (domain.Device, error) {
 	value := override
 	f.manualOverride = &value
 	f.config.Version++
-	return domain.Device{ID: deviceID, Config: f.config}, nil
+	return f.withPolicy(domain.Device{ID: deviceID, Config: f.config}), nil
 }
 func (f *fakeRepository) ClearOverride(_ context.Context, deviceID string) (domain.Device, error) {
 	f.manualOverride = nil
 	f.config.Version++
-	return domain.Device{ID: deviceID, Config: f.config}, nil
+	return f.withPolicy(domain.Device{ID: deviceID, Config: f.config}), nil
 }
 func (f *fakeRepository) ListDeviceZones(context.Context, string, bool) ([]domain.Zone, error) {
 	return f.zones, nil
@@ -277,11 +290,17 @@ func (f *fakeRepository) AcknowledgeZones(_ context.Context, _ string, etag stri
 func (f *fakeRepository) GetConfig(context.Context, string) (domain.Config, error) {
 	return f.config, nil
 }
-func (f *fakeRepository) ListDevices(context.Context) ([]domain.Device, error) { return f.devices, nil }
+func (f *fakeRepository) ListDevices(context.Context) ([]domain.Device, error) {
+	devices := make([]domain.Device, len(f.devices))
+	for index, device := range f.devices {
+		devices[index] = f.withPolicy(device)
+	}
+	return devices, nil
+}
 func (f *fakeRepository) UpdateConfig(_ context.Context, id string, config domain.Config) (domain.Device, error) {
 	config.Version++
 	f.config = config
-	return domain.Device{ID: id, Config: config}, nil
+	return f.withPolicy(domain.Device{ID: id, Config: config}), nil
 }
 func (f *fakeRepository) RevokeDevice(context.Context, string) error { return nil }
 func (f *fakeRepository) DeleteDevice(_ context.Context, id string) error {
@@ -768,6 +787,107 @@ func TestConfigEndpointSupportsETagAndZonesETag(t *testing.T) {
 	}
 	if recorder.Header().Get("X-Zones-ETag") != zonesETag {
 		t.Fatalf("304 did not include zones ETag: %#v", recorder.Header())
+	}
+}
+
+func TestConfigEndpointIncludesPolicyAndHashedETag(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	schedule := domain.Schedule{
+		ID: "schedule-1", Name: "School pickup", Enabled: true, Days: []int{1, 2, 3, 4, 5},
+		Start: "14:45", End: "15:30", Priority: 10,
+		LocationIntervalSeconds: 10, SyncIntervalSeconds: 30, Version: 1,
+		CreatedAt: now, UpdatedAt: now,
+	}
+	safetyCap := domain.SafetyCap{Enabled: true, LocationIntervalSeconds: 30, SyncIntervalSeconds: 60}
+	override := &domain.ManualOverride{
+		LocationIntervalSeconds: 15, SyncIntervalSeconds: 30,
+		OverrideUntil: now.Add(30 * time.Minute), CreatedAt: now,
+		CreatedBy: "admin", Source: "web",
+	}
+	repo := &fakeRepository{
+		config:         domain.DefaultConfig(),
+		schedules:      []domain.Schedule{schedule},
+		safetyCap:      safetyCap,
+		manualOverride: override,
+	}
+	server := New(repo, "admin-secret")
+
+	fetch := func(t *testing.T) (domain.DeviceConfig, string, []byte) {
+		t.Helper()
+		request := httptest.NewRequest(http.MethodGet, "/v1/config", nil)
+		request.Header.Set("Authorization", "Bearer device-token")
+		recorder := httptest.NewRecorder()
+		server.ServeHTTP(recorder, request)
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
+		}
+		var full domain.DeviceConfig
+		if err := json.Unmarshal(recorder.Body.Bytes(), &full); err != nil {
+			t.Fatal(err)
+		}
+		return full, recorder.Header().Get("ETag"), recorder.Body.Bytes()
+	}
+
+	full, etag, body := fetch(t)
+	if len(full.Schedules) != 1 || full.Schedules[0].ID != schedule.ID ||
+		full.Schedules[0].Start != "14:45" || full.Schedules[0].End != "15:30" {
+		t.Fatalf("schedules = %#v", full.Schedules)
+	}
+	if full.SafetyCap != safetyCap {
+		t.Fatalf("safety cap = %#v, want %#v", full.SafetyCap, safetyCap)
+	}
+	if full.ManualOverride == nil || full.ManualOverride.LocationIntervalSeconds != 15 ||
+		full.ManualOverride.SyncIntervalSeconds != 30 ||
+		!full.ManualOverride.OverrideUntil.Equal(override.OverrideUntil) {
+		t.Fatalf("manual override = %#v", full.ManualOverride)
+	}
+	capabilities := []string{"schedules", "zones_v2", "manual_override"}
+	if !slices.Equal(full.PolicyCapabilities, capabilities) {
+		t.Fatalf("policy capabilities = %#v, want %#v", full.PolicyCapabilities, capabilities)
+	}
+	if !strings.Contains(string(body), `"policy_capabilities":["schedules","zones_v2","manual_override"]`) {
+		t.Fatalf("policy_capabilities was not encoded as a non-null array: %s", body)
+	}
+
+	var base domain.Config
+	if err := json.Unmarshal(body, &base); err != nil {
+		t.Fatal(err)
+	}
+	if base != repo.config {
+		t.Fatalf("base config = %#v, want %#v", base, repo.config)
+	}
+
+	repo.schedules[0].LocationIntervalSeconds = 15
+	_, scheduleETag, _ := fetch(t)
+	if scheduleETag == etag {
+		t.Fatalf("schedule change did not change ETag: %q", etag)
+	}
+
+	repo.manualOverride.SyncIntervalSeconds = 45
+	_, overrideETag, _ := fetch(t)
+	if overrideETag == scheduleETag {
+		t.Fatalf("override change did not change ETag: %q", scheduleETag)
+	}
+
+	repo.manualOverride.OverrideUntil = time.Now().UTC().Add(-time.Minute)
+	expired, expiredETag, expiredBody := fetch(t)
+	if expired.ManualOverride != nil {
+		t.Fatalf("expired override was returned: %#v", expired.ManualOverride)
+	}
+	if strings.Contains(string(expiredBody), `"manual_override":{`) {
+		t.Fatalf("expired override was encoded: %s", expiredBody)
+	}
+	if expiredETag == overrideETag {
+		t.Fatalf("expired override did not change ETag: %q", overrideETag)
+	}
+
+	request := httptest.NewRequest(http.MethodGet, "/v1/config", nil)
+	request.Header.Set("Authorization", "Bearer device-token")
+	request.Header.Set("If-None-Match", expiredETag)
+	recorder := httptest.NewRecorder()
+	server.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusNotModified || recorder.Body.Len() != 0 {
+		t.Fatalf("conditional config status = %d, body = %s", recorder.Code, recorder.Body.String())
 	}
 }
 
