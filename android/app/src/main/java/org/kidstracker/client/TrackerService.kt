@@ -26,6 +26,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.time.Instant
+import java.time.ZoneId
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
@@ -93,11 +94,12 @@ class TrackerService : Service() {
         val battery = batteryPercent()
         val charging = isCharging()
         saveBatteryState(battery, charging)
-        val syncInterval = CyclePolicy.effectiveIntervalSeconds(
-            if (previousConfig.enabled) previousConfig.syncIntervalSeconds else previousConfig.sleepDurationSeconds,
-            battery,
-            charging,
-        )
+        val previousPolicy = currentPolicy(previousConfig, now, battery, charging)
+        val syncInterval = if (previousConfig.enabled) {
+            previousPolicy.syncIntervalSeconds
+        } else {
+            CyclePolicy.effectiveIntervalSeconds(previousConfig.sleepDurationSeconds, battery, charging)
+        }
         val syncDue = isDue(PREF_LAST_SYNC_ATTEMPT_AT, syncInterval, now)
         if (syncDue) preferences.edit().putLong(PREF_LAST_SYNC_ATTEMPT_AT, now).apply()
 
@@ -133,10 +135,10 @@ class TrackerService : Service() {
             }
         }
 
+        val activePolicy = currentPolicy(config, now, battery, charging)
         val locationDue = config.enabled && (
             (!previousConfig.enabled && config.enabled) ||
-                isDue(PREF_LAST_LOCATION_ATTEMPT_AT,
-                    CyclePolicy.effectiveIntervalSeconds(config.locationIntervalSeconds, battery, charging), now)
+                isDue(PREF_LAST_LOCATION_ATTEMPT_AT, activePolicy.locationIntervalSeconds, now)
             )
         if (locationDue) preferences.edit().putLong(PREF_LAST_LOCATION_ATTEMPT_AT, now).apply()
         val lowBattery = !charging && battery in 0..5
@@ -351,20 +353,44 @@ class TrackerService : Service() {
 
     private fun nextWakeDelaySeconds(config: TrackerConfig, battery: Int, charging: Boolean): Int {
         val now = System.currentTimeMillis()
-        val syncInterval = CyclePolicy.effectiveIntervalSeconds(
-            if (config.enabled) config.syncIntervalSeconds else config.sleepDurationSeconds,
-            battery,
-            charging,
-        )
+        val policy = currentPolicy(config, now, battery, charging)
+        val syncInterval = if (config.enabled) {
+            policy.syncIntervalSeconds
+        } else {
+            CyclePolicy.effectiveIntervalSeconds(config.sleepDurationSeconds, battery, charging)
+        }
         val nextSync = nextDueTime(PREF_LAST_SYNC_ATTEMPT_AT, syncInterval, now)
-        val nextTask = if (config.enabled) {
-            val locationInterval = CyclePolicy.effectiveIntervalSeconds(config.locationIntervalSeconds, battery, charging)
-            minOf(nextSync, nextDueTime(PREF_LAST_LOCATION_ATTEMPT_AT, locationInterval, now))
+        var nextTask = if (config.enabled) {
+            minOf(nextSync, nextDueTime(PREF_LAST_LOCATION_ATTEMPT_AT, policy.locationIntervalSeconds, now))
         } else {
             nextSync
         }
+        policy.nextChangeAt?.toEpochMilli()?.let { boundary ->
+            if (boundary > now) nextTask = minOf(nextTask, boundary)
+        }
         val remainingMillis = (nextTask - now).coerceAtLeast(0L)
         return ((remainingMillis + 999L) / 1000L).coerceAtMost(604800L).toInt()
+    }
+
+    private fun currentPolicy(
+        config: TrackerConfig,
+        nowMillis: Long,
+        battery: Int,
+        charging: Boolean,
+    ): EffectivePolicy {
+        val now = Instant.ofEpochMilli(nowMillis)
+        val zone = ZoneId.systemDefault()
+        val zones = ZoneStore.cachedZones(this)
+        val states = ZoneStore.cachedStates(this)
+        val zonesById = zones.associateBy { it.id }
+        val boosts = BoostStore.active(this, nowMillis)
+            .filter { stored ->
+                zonesById[stored.zoneId]?.let { BoostPlanner.boostFor(it, stored.direction) != null } == true
+            }
+            .map { it.toActiveBoost() }
+        val selection = selectPolicy(now, zone, config, zones, states, boosts)
+        val next = nextPolicyChange(now, zone, config, boosts)
+        return finalizePolicy(selection, battery, charging, next)
     }
 
     private fun nextDueTime(key: String, intervalSeconds: Int, now: Long): Long {
@@ -374,7 +400,13 @@ class TrackerService : Service() {
 
     private fun appendLocation(location: Location, config: TrackerConfig, fixDurationMS: Long) {
         val zoneEvaluation = ZoneStore.evaluate(this, location)
-        if (zoneEvaluation.transitions.isNotEmpty()) zoneTransitionDetected = true
+        if (zoneEvaluation.transitions.isNotEmpty()) {
+            zoneTransitionDetected = true
+            val now = System.currentTimeMillis()
+            zoneEvaluation.transitions.forEach { transition ->
+                BoostStore.start(this, transition.zone, transition.event, now)
+            }
+        }
         val previousLat = preferences.getFloat(PREF_LAST_LAT, Float.NaN)
         val previousLon = preferences.getFloat(PREF_LAST_LON, Float.NaN)
         if (!previousLat.isNaN() && !previousLon.isNaN()) {

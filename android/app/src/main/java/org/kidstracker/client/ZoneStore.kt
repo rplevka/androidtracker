@@ -252,10 +252,8 @@ object ZoneGeofence {
                         candidateState = candidate
                         candidateSince = nowMillis
                     }
-                    val since = candidateSince
-                    if (since != null &&
-                        nowMillis - since >= zone.dwellSeconds.toLong() * 1000L
-                    ) {
+                    val since = candidateSince ?: nowMillis
+                    if (nowMillis - since >= zone.dwellSeconds.toLong() * 1000L) {
                         if (state != STATE_UNKNOWN && state != candidate) {
                             transitions.add(
                                 ZoneTransition(
@@ -298,6 +296,12 @@ object ZoneStore {
         ZoneGeofence.parseZones(JSONArray(raw))
     } catch (_: Exception) {
         emptyList()
+    }
+
+    fun cachedStates(context: Context): Map<String, ZoneState> = try {
+        parseStates(preferences(context).getString(PREF_ZONE_STATES, null))
+    } catch (_: Exception) {
+        emptyMap()
     }
 
     fun save(context: Context, etag: String?, zones: JSONArray) {
