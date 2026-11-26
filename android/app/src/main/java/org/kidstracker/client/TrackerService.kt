@@ -373,13 +373,15 @@ class TrackerService : Service() {
     }
 
     private fun appendLocation(location: Location, config: TrackerConfig, fixDurationMS: Long) {
-        val zoneChanged = ZoneStore.evaluate(this, location)
-        if (zoneChanged) zoneTransitionDetected = true
+        val zoneEvaluation = ZoneStore.evaluate(this, location)
+        if (zoneEvaluation.transitions.isNotEmpty()) zoneTransitionDetected = true
         val previousLat = preferences.getFloat(PREF_LAST_LAT, Float.NaN)
         val previousLon = preferences.getFloat(PREF_LAST_LON, Float.NaN)
         if (!previousLat.isNaN() && !previousLon.isNaN()) {
             val previous = Location("last").apply { latitude = previousLat.toDouble(); longitude = previousLon.toDouble() }
-            if (!CyclePolicy.shouldRecord(location.distanceTo(previous), config.minDistanceMeters) && !zoneChanged) return
+            if (!CyclePolicy.shouldRecord(location.distanceTo(previous), config.minDistanceMeters) &&
+                zoneEvaluation.transitions.isEmpty()
+            ) return
         }
         val source = LocationSource.fromProvider(location.provider)
         val item = JSONObject()
