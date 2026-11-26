@@ -380,8 +380,8 @@ git commit -m "feat(android): apply boosts and policy wakes"
 - Test: `android/app/src/test/java/org/kidstracker/client/PolicyTelemetryTest.kt`
 
 **Interfaces:**
-- Consumes: `EffectivePolicy` (Task 4).
-- Produces `fun policyJson(policy: EffectivePolicy, capabilities: List<String>): JSONObject`.
+- Consumes: `EffectivePolicy` (Task 4), `TrackerConfig.policyCapabilities` (Task 1).
+- Produces `fun policyJson(policy: EffectivePolicy, capabilities: List<String>): JSONObject?` — returns `null` when the backend did not advertise `policy_capabilities`.
 - Adds `TimeChangeReceiver` for `android.intent.action.TIME_SET` and `android.intent.action.TIMEZONE_CHANGED`.
 
 - [ ] **Step 1: Write the failing test**
@@ -390,7 +390,8 @@ Add `PolicyTelemetryTest`:
 - source `schedule` serializes as `"schedule"`;
 - null active IDs are omitted;
 - capabilities serialize as a JSON array;
-- `manual_override_until` uses ISO-8601.
+- `manual_override_until` uses ISO-8601;
+- an old backend config with empty `policy_capabilities` produces `null` policy JSON, so the ack payload contains no new policy fields.
 
 - [ ] **Step 2: Run the test to verify it fails**
 
@@ -399,8 +400,8 @@ Expected: FAIL.
 
 - [ ] **Step 3: Implement**
 
-- Add `policyJson` to `DeviceTelemetry.kt` (pure, no Context).
-- Extend `syncJson` with `policy: EffectivePolicy?` and merge `policyJson`.
+- Add `policyJson` to `DeviceTelemetry.kt` (pure, no Context). It returns `null` when `capabilities` does not contain the policy capability; the service passes `config.policyCapabilities`.
+- Extend `syncJson` with `policy: EffectivePolicy?` and merge `policyJson` only when it is non-null. The service passes `policy = null` when the config has no `policy_capabilities`, so an old backend's `DisallowUnknownFields` decoder accepts the ack.
 - Add the fields from spec section 10.5.
 - Add `TimeChangeReceiver` that starts `TrackerService` if a token exists.
 - Register `TIME_SET` and `TIMEZONE_CHANGED` in the manifest.

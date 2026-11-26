@@ -559,6 +559,7 @@ This keeps the cap a true maximum and makes the override predictable.
 - New app + old backend: no schedules/override/cap; behaves like today.
 - Old app + new backend: ignores new fields; schedules and override have no effect.
 - Report `policy_capabilities` in telemetry so the UI can warn when an app update is required.
+- The app must include policy telemetry fields only when `/v1/config` advertises `policy_capabilities`. The old backend decodes `/v1/config/ack` with `DisallowUnknownFields`, so sending the new fields unconditionally would make every ack fail with 400.
 
 ## 12. Web UI
 
