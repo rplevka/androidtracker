@@ -135,7 +135,7 @@ func TestPostgresPostGISRoundTrip(t *testing.T) {
 	if err != nil || !applied {
 		t.Fatalf("ack initial config: applied=%v err=%v", applied, err)
 	}
-	telemetryRecordedAt := time.Now().UTC()
+	telemetryRecordedAt := time.Now().UTC().Truncate(time.Microsecond)
 	telemetryBattery, telemetryQueue := 72, 2
 	telemetryTemp, telemetryWake := 29.5, 12
 	telemetrySync := int64(150)
