@@ -83,10 +83,15 @@ object DeviceTelemetry {
             put("sync_duration_ms", syncDurationMs)
             put("queue_size", queueSize)
             put("config_version", configVersion)
-            policyTelemetry?.let { telemetry ->
-                for (key in telemetry.keys()) put(key, telemetry.get(key))
-            }
+            mergePolicyTelemetry(this, policyTelemetry)
         }
+    }
+
+    fun mergePolicyTelemetry(base: JSONObject, policyTelemetry: JSONObject?): JSONObject {
+        policyTelemetry?.let { telemetry ->
+            for (key in telemetry.keys()) base.put(key, telemetry.get(key))
+        }
+        return base
     }
 
     fun policyJson(policy: EffectivePolicy, capabilities: List<String>): JSONObject? {

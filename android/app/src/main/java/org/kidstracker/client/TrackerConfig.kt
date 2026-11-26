@@ -3,6 +3,7 @@ package org.kidstracker.client
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
+import java.util.Locale
 
 data class Schedule(
     val id: String,
@@ -51,6 +52,7 @@ fun parseTrackerConfig(json: JSONObject): TrackerConfig {
         if (id.isEmpty()) continue
         val start = parseClockMinutes(item.optString("start")) ?: continue
         val end = parseClockMinutes(item.optString("end")) ?: continue
+        if (start == end) continue
         val days = mutableSetOf<Int>()
         val dayArray = item.optJSONArray("days") ?: JSONArray()
         for (dayIndex in 0 until dayArray.length()) {
@@ -178,7 +180,7 @@ private fun parseClockMinutes(value: String): Int? {
 
 private fun formatClockMinutes(totalMinutes: Int): String {
     val normalized = totalMinutes.coerceIn(0, 24 * 60 - 1)
-    return "%02d:%02d".format(normalized / 60, normalized % 60)
+    return String.format(Locale.ROOT, "%02d:%02d", normalized / 60, normalized % 60)
 }
 
 object CyclePolicy {

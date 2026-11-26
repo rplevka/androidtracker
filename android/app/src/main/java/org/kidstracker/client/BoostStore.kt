@@ -37,6 +37,9 @@ object BoostPlanner {
 
     fun untilMillis(nowMillis: Long, boost: ZoneBoost): Long =
         nowMillis + boost.seconds.toLong() * 1000L
+
+    fun active(boosts: List<StoredBoost>, nowMillis: Long): List<StoredBoost> =
+        boosts.filter { it.untilMillis > nowMillis }
 }
 
 object BoostStore {
@@ -90,7 +93,7 @@ object BoostStore {
 
     fun active(context: Context, nowMillis: Long): List<StoredBoost> {
         val all = load(context)
-        val active = all.filter { it.untilMillis > nowMillis }
+        val active = BoostPlanner.active(all, nowMillis)
         if (active.size != all.size) save(context, active)
         return active
     }
@@ -123,7 +126,7 @@ object BoostStore {
     }
 
     private fun lastStarted(context: Context): JSONObject = try {
-        JSONObject(preferences(context).getString(PREF_LAST_STARTED, "{}"))
+        JSONObject(preferences(context).getString(PREF_LAST_STARTED, "{}") ?: "{}")
     } catch (_: Exception) {
         JSONObject()
     }

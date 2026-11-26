@@ -50,6 +50,19 @@ class BoostStoreTest {
     }
 
     @Test
+    fun activeFilterDropsExpiredBoosts() {
+        val active = BoostPlanner.active(
+            listOf(
+                StoredBoost("school", ZoneGeofence.EVENT_ENTER, 20, 10, 30, 2_000L, 1_000L),
+                StoredBoost("school", ZoneGeofence.EVENT_EXIT, 20, 10, 30, 500L, 100L),
+            ),
+            nowMillis = 1_000L,
+        )
+        assertEquals(1, active.size)
+        assertEquals(ZoneGeofence.EVENT_ENTER, active[0].direction)
+    }
+
+    @Test
     fun storedBoostConvertsToAnActiveBoost() {
         val stored = StoredBoost("school", ZoneGeofence.EVENT_EXIT, 20, 20, 40, 601_000L, 1_000L)
         val active = stored.toActiveBoost()

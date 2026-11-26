@@ -71,13 +71,19 @@ class PolicyTelemetryTest {
     }
 
     @Test
-    fun syncJsonMergesOnlyTheProvidedPolicyObject() {
-        val base = JSONObject().put("effective_policy_source", "base")
-        val merged = JSONObject().apply {
-            put("config_version", 4)
-            for (key in base.keys()) put(key, base.get(key))
-        }
-        assertEquals("base", merged.getString("effective_policy_source"))
-        assertEquals(4, merged.getInt("config_version"))
+    fun mergePolicyTelemetryLeavesAnOldBackendPayloadUntouched() {
+        val base = JSONObject().put("config_version", 4)
+        DeviceTelemetry.mergePolicyTelemetry(base, null)
+        assertEquals(4, base.getInt("config_version"))
+        assertFalse(base.has("effective_policy_source"))
+    }
+
+    @Test
+    fun mergePolicyTelemetryCopiesTheGatedFields() {
+        val base = JSONObject().put("config_version", 4)
+        val policy = JSONObject().put("effective_policy_source", "base")
+        DeviceTelemetry.mergePolicyTelemetry(base, policy)
+        assertEquals("base", base.getString("effective_policy_source"))
+        assertEquals(4, base.getInt("config_version"))
     }
 }

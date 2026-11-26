@@ -383,15 +383,95 @@ class PolicyResolverTest {
     }
 
     @Test
-    fun nextPolicyChangeFallsBackToMidnight() {
+    fun nextPolicyChangeDoesNotAddADailyWakeWithoutSchedules() {
         val result = nextPolicyChange(
             now = Instant.parse("2026-11-23T13:00:00Z"),
             zone = prague,
             config = config(),
             boosts = emptyList(),
         )
-        assertEquals(Instant.parse("2026-11-23T23:00:00Z"), result?.first)
-        assertEquals("midnight", result?.second)
+        assertNull(result)
+    }
+
+    @Test
+    fun expiredOverrideDoesNotApply() {
+        val override = ManualOverride(15, 30, Instant.parse("2026-11-23T13:00:00Z"))
+        val result = selectPolicy(
+            now = Instant.parse("2026-11-23T13:45:00Z"),
+            zone = prague,
+            config = config(override = override),
+            zones = emptyList(),
+            zoneStates = emptyMap(),
+            boosts = emptyList(),
+        )
+        assertEquals(PolicySource.BASE, result.source)
+        assertNull(result.overrideUntil)
+    }
+
+    @Test
+    fun lowBatteryMultiplierStillObeysTheSafetyCap() {
+        val cap = SafetyCap(true, 30, 60)
+        val base = TrackerConfig(
+            locationIntervalSeconds = 1800,
+            syncIntervalSeconds = 3600,
+            safetyCap = cap,
+        )
+        val selection = selectPolicy(
+            now = Instant.parse("2026-11-23T13:45:00Z"),
+            zone = prague,
+            config = base,
+            zones = listOf(zone(id = "school", allowed = true)),
+            zoneStates = mapOf("school" to ZoneState(ZoneGeofence.STATE_OUTSIDE)),
+            boosts = emptyList(),
+        )
+        val effective = finalizePolicy(selection, batteryPercent = 25, charging = false)
+        assertEquals(30, effective.locationIntervalSeconds)
+        assertEquals(60, effective.syncIntervalSeconds)
+        assertTrue(effective.safetyCapApplied)
+    }
+
+    @Test
+    fun dstGapUsesTheFirstValidInstant() {
+        val schedule = schedule(
+            "dst",
+            days = setOf(7),
+            startMinute = 2 * 60 + 30,
+            endMinute = 3 * 60 + 30,
+        )
+        assertTrue(schedule.isActiveAt(Instant.parse("2026-03-29T01:00:00Z"), prague))
+    }
+
+    @Test
+    fun dstOverlapUsesTheEarlierOccurrence() {
+        val schedule = schedule(
+            "dst",
+            days = setOf(7),
+            startMinute = 2 * 60 + 30,
+            endMinute = 3 * 60 + 30,
+        )
+        assertTrue(schedule.isActiveAt(Instant.parse("2026-10-25T01:00:00Z"), prague))
+    }
+
+    @Test
+    fun transitionPlannerForcesAFasterPolicyAndOverrideStart() {
+        val faster = EffectivePolicy(
+            1800, 1800, PolicySource.SCHEDULE, "s", null, false, true, false, null, null, null
+        )
+        val fasterDecision = PolicyTransitionPlanner.decide(3600, 3600, null, faster)
+        assertTrue(fasterDecision.forceLocation)
+        assertTrue(fasterDecision.forceUpload)
+
+        val slower = faster.copy(locationIntervalSeconds = 3600, syncIntervalSeconds = 3600)
+        assertFalse(PolicyTransitionPlanner.decide(1800, 1800, null, slower).forceLocation)
+
+        val override = slower.copy(
+            source = PolicySource.MANUAL,
+            manual = true,
+            overrideUntil = Instant.parse("2026-11-23T14:15:00Z"),
+        )
+        val overrideDecision = PolicyTransitionPlanner.decide(60, 60, null, override)
+        assertTrue(overrideDecision.forceLocation)
+        assertTrue(overrideDecision.forceUpload)
     }
 
     @Test

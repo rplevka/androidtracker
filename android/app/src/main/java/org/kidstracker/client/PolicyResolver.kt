@@ -1,6 +1,7 @@
 package org.kidstracker.client
 
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.min
 
@@ -38,12 +39,20 @@ fun Schedule.isActiveAt(now: Instant, zone: ZoneId): Boolean {
     for (offset in 0..1) {
         val date = local.toLocalDate().minusDays(offset.toLong())
         if (date.dayOfWeek.value !in days) continue
-        val start = date.atTime(startMinute / 60, startMinute % 60).atZone(zone).toInstant()
+        val start = boundaryInstant(date, startMinute, zone)
         val endDate = if (endMinute <= startMinute) date.plusDays(1) else date
-        val end = endDate.atTime(endMinute / 60, endMinute % 60).atZone(zone).toInstant()
+        val end = boundaryInstant(endDate, endMinute, zone)
         if (!now.isBefore(start) && now.isBefore(end)) return true
     }
     return false
+}
+
+private fun boundaryInstant(date: LocalDate, minuteOfDay: Int, zone: ZoneId): Instant {
+    val local = date.atTime(minuteOfDay / 60, minuteOfDay % 60)
+    if (zone.rules.getValidOffsets(local).isEmpty()) {
+        zone.rules.getTransition(local)?.let { return it.instant }
+    }
+    return local.atZone(zone).toInstant()
 }
 
 fun selectPolicy(
@@ -241,18 +250,54 @@ fun nextPolicyChange(
         val date = local.toLocalDate().plusDays(offset.toLong())
         for (schedule in config.schedules.filter { it.enabled }) {
             if (date.dayOfWeek.value !in schedule.days) continue
-            val start = date.atTime(schedule.startMinute / 60, schedule.startMinute % 60)
-                .atZone(zone).toInstant()
+            val start = boundaryInstant(date, schedule.startMinute, zone)
             val endDate = if (schedule.endMinute <= schedule.startMinute) date.plusDays(1) else date
-            val end = endDate.atTime(schedule.endMinute / 60, schedule.endMinute % 60)
-                .atZone(zone).toInstant()
+            val end = boundaryInstant(endDate, schedule.endMinute, zone)
             if (start.isAfter(now)) candidates.add(start to "schedule_start")
             if (end.isAfter(now)) candidates.add(end to "schedule_end")
         }
     }
 
-    val midnight = local.toLocalDate().plusDays(1).atStartOfDay(zone).toInstant()
-    if (midnight.isAfter(now)) candidates.add(midnight to "midnight")
+    if (config.schedules.any { it.enabled }) {
+        val midnight = local.toLocalDate().plusDays(1).atStartOfDay(zone).toInstant()
+        if (midnight.isAfter(now)) candidates.add(midnight to "midnight")
+    }
 
     return candidates.minWithOrNull(compareBy { it.first })
+}
+
+data class PolicyTransitionDecision(
+    val forceLocation: Boolean,
+    val forceUpload: Boolean,
+)
+
+object PolicyTransitionPlanner {
+    fun decide(
+        lastLocationIntervalSeconds: Int?,
+        lastSyncIntervalSeconds: Int?,
+        lastOverrideUntil: String?,
+        policy: EffectivePolicy,
+    ): PolicyTransitionDecision {
+        var forceLocation = false
+        var forceUpload = false
+        if (lastLocationIntervalSeconds != null &&
+            lastLocationIntervalSeconds > 0 &&
+            policy.locationIntervalSeconds < lastLocationIntervalSeconds
+        ) {
+            forceLocation = true
+            forceUpload = true
+        }
+        if (lastSyncIntervalSeconds != null &&
+            lastSyncIntervalSeconds > 0 &&
+            policy.syncIntervalSeconds < lastSyncIntervalSeconds
+        ) {
+            forceUpload = true
+        }
+        val overrideUntil = policy.overrideUntil?.toString()?.takeIf { it.isNotBlank() }
+        if (lastOverrideUntil.isNullOrBlank() && overrideUntil != null) {
+            forceLocation = true
+            forceUpload = true
+        }
+        return PolicyTransitionDecision(forceLocation, forceUpload)
+    }
 }

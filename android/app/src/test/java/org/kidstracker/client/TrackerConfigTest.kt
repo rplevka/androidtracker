@@ -39,6 +39,17 @@ class TrackerConfigTest {
     }
 
     @Test
+    fun rejectsAZeroLengthSchedule() {
+        val json = JSONObject(
+            """
+            {"schedules":[{"id":"bad","days":[1],"start":"14:45","end":"14:45",
+              "location_interval_seconds":10,"sync_interval_seconds":30}]}
+            """.trimIndent()
+        )
+        assertTrue(parseTrackerConfig(json).schedules.isEmpty())
+    }
+
+    @Test
     fun roundTripsPolicyFields() {
         val config = TrackerConfig(
             schedules = listOf(

@@ -45,6 +45,7 @@ class TrackerService : Service() {
     private var latestStartId = 0
     @Volatile private var cycleFinished = false
     @Volatile private var zoneTransitionDetected = false
+    private var policyTransitionUpload = false
     private var scheduledWakeAt = 0L
     private var cycleStartedAt = 0L
 
@@ -85,6 +86,7 @@ class TrackerService : Service() {
 
     private fun beginCycle() {
         zoneTransitionDetected = false
+        policyTransitionUpload = false
         val base = preferences.getString(PREF_SERVER, null)
         val token = preferences.getString(PREF_TOKEN, null)
         if (base.isNullOrBlank() || token.isNullOrBlank()) return stopPermanently()
@@ -140,8 +142,32 @@ class TrackerService : Service() {
         }
 
         val activePolicy = currentPolicy(config, now, battery, charging)
+        val transition = PolicyTransitionPlanner.decide(
+            lastLocationIntervalSeconds = preferences
+                .getInt(PREF_LAST_EFFECTIVE_LOCATION_INTERVAL, -1)
+                .takeIf { it > 0 },
+            lastSyncIntervalSeconds = preferences
+                .getInt(PREF_LAST_EFFECTIVE_SYNC_INTERVAL, -1)
+                .takeIf { it > 0 },
+            lastOverrideUntil = preferences
+                .getString(PREF_LAST_OVERRIDE_UNTIL, null)
+                ?.takeIf { it.isNotBlank() },
+            policy = activePolicy,
+        )
+        policyTransitionUpload = transition.forceUpload && config.enabled
+        val policyEditor = preferences.edit()
+            .putInt(PREF_LAST_EFFECTIVE_LOCATION_INTERVAL, activePolicy.locationIntervalSeconds)
+            .putInt(PREF_LAST_EFFECTIVE_SYNC_INTERVAL, activePolicy.syncIntervalSeconds)
+        val overrideUntil = activePolicy.overrideUntil?.toString()
+        if (overrideUntil == null) policyEditor.remove(PREF_LAST_OVERRIDE_UNTIL)
+        else policyEditor.putString(PREF_LAST_OVERRIDE_UNTIL, overrideUntil)
+        policyEditor.apply()
+        if (transition.forceLocation) {
+            preferences.edit().putLong(PREF_LAST_LOCATION_ATTEMPT_AT, now).apply()
+        }
         val locationDue = config.enabled && (
-            (!previousConfig.enabled && config.enabled) ||
+            transition.forceLocation ||
+                (!previousConfig.enabled && config.enabled) ||
                 isDue(PREF_LAST_LOCATION_ATTEMPT_AT, activePolicy.locationIntervalSeconds, now)
             )
         if (locationDue) preferences.edit().putLong(PREF_LAST_LOCATION_ATTEMPT_AT, now).apply()
@@ -155,7 +181,8 @@ class TrackerService : Service() {
 
         var uploadError: Exception? = null
         var uploadSucceeded = queueSize() == 0
-        if (syncDue && !lowBattery) {
+        val policyUpload = policyTransitionUpload
+        if ((syncDue && !lowBattery) || policyUpload) {
             try {
                 uploadQueued(base, token)
                 uploadSucceeded = true
@@ -168,6 +195,12 @@ class TrackerService : Service() {
         if (syncDue) {
             finishSync(configFetched, configAcknowledged, configError, uploadError,
                 uploadSucceeded, lowBattery && queueSize() > 0)
+        } else if (policyUpload) {
+            when {
+                uploadError != null -> markSyncFailure(uploadError)
+                uploadSucceeded -> markSyncDeferred("Policy change uploaded immediately")
+                else -> markSyncDeferred("Policy change queued; waiting for the next sync")
+            }
         }
         finishCycle(nextWakeDelaySeconds(config, battery, charging))
     }
@@ -305,8 +338,8 @@ class TrackerService : Service() {
         val lowBattery = !charging && battery in 0..5
         var uploadError: Exception? = null
         var uploadSucceeded = queueSize() == 0
-        val shouldUpload = syncDue || zoneTransitionDetected
-        if (shouldUpload && !lowBattery) {
+        val shouldUpload = syncDue || zoneTransitionDetected || policyTransitionUpload
+        if (shouldUpload && (!lowBattery || zoneTransitionDetected || policyTransitionUpload)) {
             try {
                 uploadQueued(base, token)
                 uploadSucceeded = true
@@ -320,11 +353,17 @@ class TrackerService : Service() {
         if (syncDue) {
             finishSync(configFetched, configAcknowledged, configError, uploadError,
                 uploadSucceeded, lowBattery && queueSize() > 0)
-        } else if (zoneTransitionDetected) {
+        } else if (zoneTransitionDetected || policyTransitionUpload) {
             when {
                 uploadError != null -> markSyncFailure(uploadError)
-                uploadSucceeded -> markSyncDeferred("Zone change uploaded immediately")
-                else -> markSyncDeferred("Zone change queued; waiting for the next sync")
+                uploadSucceeded -> markSyncDeferred(
+                    if (policyTransitionUpload && !zoneTransitionDetected) {
+                        "Policy change uploaded immediately"
+                    } else {
+                        "Zone change uploaded immediately"
+                    }
+                )
+                else -> markSyncDeferred("Change queued; waiting for the next sync")
             }
         } else if (queueSize() > 0) {
             preferences.edit().putString(PREF_SYNC_STATUS, "Location queued for next sync").apply()
@@ -369,8 +408,10 @@ class TrackerService : Service() {
         } else {
             nextSync
         }
-        policy.nextChangeAt?.toEpochMilli()?.let { boundary ->
-            if (boundary > now) nextTask = minOf(nextTask, boundary)
+        if (config.enabled) {
+            policy.nextChangeAt?.toEpochMilli()?.let { boundary ->
+                if (boundary > now) nextTask = minOf(nextTask, boundary)
+            }
         }
         val remainingMillis = (nextTask - now).coerceAtLeast(0L)
         return ((remainingMillis + 999L) / 1000L).coerceAtMost(604800L).toInt()
@@ -675,7 +716,7 @@ class TrackerService : Service() {
             ?.bufferedReader()?.use { it.readText() }.orEmpty()
 
     private fun cachedConfig(): TrackerConfig = try {
-        parseTrackerConfig(JSONObject(preferences.getString(PREF_CONFIG, "{}")))
+        parseTrackerConfig(JSONObject(preferences.getString(PREF_CONFIG, "{}") ?: "{}"))
     } catch (_: Exception) { TrackerConfig() }
 
     private fun batteryPercent(): Int {
@@ -812,6 +853,9 @@ class TrackerService : Service() {
         const val PREF_LAST_SYNC_ATTEMPT_AT = "last_sync_attempt_at"
         const val PREF_LAST_LOCATION_ATTEMPT_AT = "last_location_attempt_at"
         const val PREF_NEXT_WAKE = "next_wake"
+        const val PREF_LAST_EFFECTIVE_LOCATION_INTERVAL = "last_effective_location_interval"
+        const val PREF_LAST_EFFECTIVE_SYNC_INTERVAL = "last_effective_sync_interval"
+        const val PREF_LAST_OVERRIDE_UNTIL = "last_override_until"
         const val PREF_LAST_LOCATION_AT = "last_location_at"
         const val PREF_LAST_LOCATION_SOURCE = "last_location_source"
         private const val FUSED_PROVIDER = "fused"
