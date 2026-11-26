@@ -62,10 +62,14 @@ fun selectPolicy(
     zones: List<TrackerZone>,
     zoneStates: Map<String, ZoneState>,
     boosts: List<ActiveBoost>,
+    zoneCacheLoaded: Boolean = true,
 ): PolicySelection {
     val allowedZones = zones.filter { it.allowedArea }
-    val hasAllowedAreas = allowedZones.isNotEmpty()
-    val insideAllowedArea = allowedZones.any { zoneStates[it.id]?.state == ZoneGeofence.STATE_INSIDE }
+    // A missing or malformed cache must fail closed: treat the device as
+    // outside allowed areas until the first successful zone load.
+    val hasAllowedAreas = !zoneCacheLoaded || allowedZones.isNotEmpty()
+    val insideAllowedArea = zoneCacheLoaded &&
+        allowedZones.any { zoneStates[it.id]?.state == ZoneGeofence.STATE_INSIDE }
     val cap = config.safetyCap
 
     val override = config.manualOverride?.takeIf { now.isBefore(it.overrideUntil) }
@@ -265,6 +269,9 @@ fun nextPolicyChange(
 
     return candidates.minWithOrNull(compareBy { it.first })
 }
+
+fun shouldRequestLocationAtLowBattery(policy: EffectivePolicy): Boolean =
+    policy.manual || policy.safetyCapApplied
 
 data class PolicyTransitionDecision(
     val forceLocation: Boolean,

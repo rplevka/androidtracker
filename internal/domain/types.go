@@ -299,8 +299,12 @@ func ValidZoneKind(kind string) bool {
 // ZonesETag fingerprints the assigned zone IDs and their versions so a client
 // only downloads geometry when something it uses has changed.
 func ZonesETag(zones []Zone) string {
+	// Bump this whenever the zone payload gains fields that clients must
+	// refetch even though an existing zone's version did not change. The
+	// schema marker forces every pre-policy client cache to miss once.
+	const cacheSchema = "v2"
 	if len(zones) == 0 {
-		return `W/"zones-empty"`
+		return fmt.Sprintf(`W/"zones-%s-empty"`, cacheSchema)
 	}
 	parts := make([]string, 0, len(zones))
 	for _, zone := range zones {
@@ -308,7 +312,7 @@ func ZonesETag(zones []Zone) string {
 	}
 	sort.Strings(parts)
 	sum := crc32.Checksum([]byte(strings.Join(parts, "|")), crc32.MakeTable(crc32.Castagnoli))
-	return fmt.Sprintf(`W/"zones-%08x"`, sum)
+	return fmt.Sprintf(`W/"zones-%s-%08x"`, cacheSchema, sum)
 }
 
 type Location struct {

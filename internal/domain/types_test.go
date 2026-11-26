@@ -2,6 +2,7 @@ package domain
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 )
@@ -39,6 +40,16 @@ func TestConfigPatchApplyIgnoresVersion(t *testing.T) {
 	patched := ConfigPatch{Version: &version}.Apply(current)
 	if patched.Version != current.Version {
 		t.Fatalf("patch version should be ignored: %d", patched.Version)
+	}
+}
+
+func TestZonesETagIncludesTheCacheSchema(t *testing.T) {
+	if got := ZonesETag(nil); got != `W/"zones-v2-empty"` {
+		t.Fatalf("empty zones ETag = %q", got)
+	}
+	got := ZonesETag([]Zone{{ID: "zone-1", Version: 1}})
+	if !strings.HasPrefix(got, `W/"zones-v2-`) {
+		t.Fatalf("zones ETag does not include the cache schema: %q", got)
 	}
 }
 

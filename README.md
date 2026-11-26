@@ -120,6 +120,14 @@ POST  /api/admin/devices
 POST  /api/admin/enrollment-qr
 GET   /api/admin/devices
 PATCH /api/admin/devices/{id}/config
+GET   /api/admin/devices/{id}/schedules
+POST  /api/admin/devices/{id}/schedules
+PUT   /api/admin/devices/{id}/schedules/{scheduleID}
+DELETE /api/admin/devices/{id}/schedules/{scheduleID}
+GET   /api/admin/devices/{id}/policy
+PUT   /api/admin/devices/{id}/policy/safety-cap
+POST  /api/admin/devices/{id}/override
+DELETE /api/admin/devices/{id}/override
 GET   /api/admin/devices/{id}/locations?from=<RFC3339>&to=<RFC3339>&limit=1000
 GET   /api/admin/devices/{id}/telemetry?limit=200
 GET   /api/admin/devices/{id}/zone-events?from=<RFC3339>&to=<RFC3339>&limit=1000
@@ -136,9 +144,11 @@ GET   /api/admin/users
 POST  /api/admin/users
 ```
 
-`GET` device, history and telemetry routes are available to both roles; device creation, configuration, deletion, MQTT settings and user administration require an administrator.
+`GET` device, history, telemetry, schedule and policy routes are available to both roles; device creation, configuration, schedule/policy mutations, overrides, deletion, MQTT settings and user administration require an administrator.
 
 Configuration bounds are `location_interval_seconds` 5–86400 seconds, `sync_interval_seconds` 5–86400 seconds, `sleep_duration_seconds` 10–604800 seconds, and GPS timeout 5–180 seconds. `PATCH` accepts a partial configuration object; omitted fields keep their current values. The short 5/10-second minima are supported for debugging but can consume substantial battery. Android Doze and alarm quotas can still defer background wakes. Location interval controls location fixes (GPS first, with network fallback) while enabled; sync interval controls batch upload and config polling; sleep duration controls config polling while tracking is disabled. Each client location ID is unique per device, so retried batches do not create duplicate history points.
+
+The policy API adds weekday/time schedules, zone policy (allowed areas, steady state, enter/exit boosts), a per-device safety cap, and a time-limited manual override. The phone evaluates the precedence locally: manual override > zone boost > schedule > zone steady state > base config, then the safety cap (shorter interval wins) when outside all allowed areas. Manual override is capped at 4 hours and bypasses the cap; schedules use the phone’s local time zone and cross-midnight windows refer to the start day. The **Policies** page on each device shows the phone-reported effective policy and provides schedule, zone-policy, override, and safety-cap editors.
 
 Deleting a device is permanent: it removes the device and cascades to all of its stored location history. The Android client will detect the invalid token at its next sync and show enrollment again.
 
@@ -146,7 +156,7 @@ The history control offers a days-back slider plus exact local start/end date-ti
 
 ## Telemetry
 
-Each sync acknowledges config with a telemetry sample, avoiding an extra request. Samples record screen on/off, lock state, Doze/idle state, battery-saver state, app standby bucket, network type, GPS-provider state, battery percentage/temperature, wake delay from the scheduled alarm, sync duration, queue size and applied config version. Each location also records screen/Doze/power-save/network context, the fix source (`gps`, `network`, or `fused`), and fix acquisition duration. The dashboard shows the source of the latest fix and includes it in the telemetry view.
+Each sync acknowledges config with a telemetry sample, avoiding an extra request. Samples record screen on/off, lock state, Doze/idle state, battery-saver state, app standby bucket, network type, GPS-provider state, battery percentage/temperature, wake delay from the scheduled alarm, sync duration, queue size and applied config version. They also report the effective policy source, effective intervals, active schedule/zone, allowed-area state, safety-cap use, override deadline, next policy boundary, and the app’s policy capabilities. Each location also records screen/Doze/power-save/network context, the fix source (`gps`, `network`, or `fused`), and fix acquisition duration. The dashboard shows the source of the latest fix and includes it in the telemetry view.
 
 Open **Telemetry** on a device in the dashboard to inspect recent samples, or query:
 
@@ -178,7 +188,16 @@ The integration also publishes writable Home Assistant entities: a **Tracking co
 {"sync_interval_seconds": 300}
 ```
 
-The backend applies the same bounds as the admin API, increments the config version, and republishes the retained config state. The device picks the change up on its next config fetch, so a change can take up to the currently configured sync interval (or the sleep interval while tracking is disabled). The existing read-only config sensors remain available for visibility. Anyone who can publish to the MQTT broker can change these settings, so secure the broker and use per-client ACLs.
+The backend applies the same bounds as the admin API, increments the config version, and republishes the retained config state. The device picks the change up on its next config fetch, so a change can take up to the currently configured sync interval (or the sleep interval while tracking is disabled). `config/set` changes only the base config; schedules, the safety cap, and overrides are not accepted there.
+
+Manual override commands use separate topics:
+
+```text
+<base_topic>/<device_id>/override/set
+<base_topic>/<device_id>/override/clear
+```
+
+`override/set` accepts `location_interval_seconds`, `sync_interval_seconds`, and either `ttl_seconds` (60–14400) or a future `override_until` (at most 4 hours ahead). `override/clear` accepts `{"mode":"auto"}` or an empty payload. Retained commands are ignored, and the override applies at the next config fetch. The existing read-only config sensors remain available for visibility. Anyone who can publish to the MQTT broker can change these settings, so secure the broker and use per-client ACLs.
 
 There is no `gps` sensor device class: use a `device_tracker` with `source_type: gps`, which this integration does. To associate it with a person, create/edit the person in Home Assistant (**Settings → People**) and select the discovered `device_tracker` entity; MQTT discovery does not assign people automatically.
 
@@ -240,7 +259,7 @@ Older clients that omit `zones_etag`, send no `If-None-Match`, or never call `/v
 
 Android client 0.8.0 and later cache the assigned simplified zones locally. On each location fix it evaluates point-in-polygon locally (including holes and multipolygons). On an enter/exit transition it uploads the fix immediately instead of waiting for the next sync interval, then returns to the normal schedule. Zone parsing/evaluation failures are swallowed so they can never stop location tracking. The backend remains authoritative for zone state and HA events.
 
-The automatic interval rules discussed for a later phase are not part of this implementation; this phase publishes authoritative zone state and exposes the device-facing config/zone resources needed for on-device evaluation.
+Zone policy is evaluated on the phone alongside schedules, boosts, and the safety cap. The server publishes authoritative zone state and exposes the config/zone resources needed for on-device evaluation; see the policy API above.
 
 ## Android 9 / battery notes
 

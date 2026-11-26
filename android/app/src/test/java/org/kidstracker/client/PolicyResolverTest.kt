@@ -409,6 +409,42 @@ class PolicyResolverTest {
     }
 
     @Test
+    fun missingZoneCacheFailsClosedForTheSafetyCap() {
+        val cap = SafetyCap(true, 30, 60)
+        val base = TrackerConfig(
+            locationIntervalSeconds = 1800,
+            syncIntervalSeconds = 3600,
+            safetyCap = cap,
+        )
+        val selection = selectPolicy(
+            now = Instant.parse("2026-11-23T13:45:00Z"),
+            zone = prague,
+            config = base,
+            zones = emptyList(),
+            zoneStates = emptyMap(),
+            boosts = emptyList(),
+            zoneCacheLoaded = false,
+        )
+        assertTrue(selection.hasAllowedAreas)
+        assertFalse(selection.insideAllowedArea)
+        val effective = finalizePolicy(selection, batteryPercent = 100, charging = false)
+        assertEquals(30, effective.locationIntervalSeconds)
+        assertTrue(effective.safetyCapApplied)
+    }
+
+    @Test
+    fun urgentPoliciesStillRequestALocationAtLowBattery() {
+        val manual = EffectivePolicy(
+            15, 30, PolicySource.MANUAL, null, null, true, false, false, null, null, null
+        )
+        val capped = manual.copy(manual = false, source = PolicySource.BASE, safetyCapApplied = true)
+        val normal = manual.copy(manual = false, source = PolicySource.BASE, safetyCapApplied = false)
+        assertTrue(shouldRequestLocationAtLowBattery(manual))
+        assertTrue(shouldRequestLocationAtLowBattery(capped))
+        assertFalse(shouldRequestLocationAtLowBattery(normal))
+    }
+
+    @Test
     fun lowBatteryMultiplierStillObeysTheSafetyCap() {
         val cap = SafetyCap(true, 30, 60)
         val base = TrackerConfig(

@@ -284,6 +284,7 @@ object ZoneStore {
     private const val PREF_ZONES_JSON = "zones_json"
     private const val PREF_ZONES_ETAG = "zones_etag"
     private const val PREF_ZONE_STATES = "zone_states"
+    private const val PREF_ZONES_LOADED = "zones_loaded"
 
     private fun preferences(context: Context) =
         context.getSharedPreferences(TrackerService.PREFERENCES, Context.MODE_PRIVATE)
@@ -291,11 +292,26 @@ object ZoneStore {
     fun cachedEtag(context: Context): String? =
         preferences(context).getString(PREF_ZONES_ETAG, null)
 
-    fun cachedZones(context: Context): List<TrackerZone> = try {
-        val raw = preferences(context).getString(PREF_ZONES_JSON, null) ?: return emptyList()
-        ZoneGeofence.parseZones(JSONArray(raw))
-    } catch (_: Exception) {
-        emptyList()
+    fun isLoaded(context: Context): Boolean =
+        preferences(context).getBoolean(PREF_ZONES_LOADED, false)
+
+    fun markLoaded(context: Context) {
+        preferences(context).edit().putBoolean(PREF_ZONES_LOADED, true).apply()
+    }
+
+    fun cachedZones(context: Context): List<TrackerZone> {
+        return try {
+            val raw = preferences(context).getString(PREF_ZONES_JSON, null)
+            if (raw == null) {
+                preferences(context).edit().putBoolean(PREF_ZONES_LOADED, false).apply()
+                emptyList()
+            } else {
+                ZoneGeofence.parseZones(JSONArray(raw))
+            }
+        } catch (_: Exception) {
+            preferences(context).edit().putBoolean(PREF_ZONES_LOADED, false).apply()
+            emptyList()
+        }
     }
 
     fun cachedStates(context: Context): Map<String, ZoneState> = try {
@@ -310,12 +326,16 @@ object ZoneStore {
         val editor = prefs.edit()
             .putString(PREF_ZONES_JSON, zones.toString())
             .putString(PREF_ZONES_ETAG, etag)
+            .putBoolean(PREF_ZONES_LOADED, true)
         if (previousEtag != etag) editor.remove(PREF_ZONE_STATES)
         editor.apply()
     }
 
     fun updateEtag(context: Context, etag: String?) {
-        preferences(context).edit().putString(PREF_ZONES_ETAG, etag).apply()
+        preferences(context).edit()
+            .putString(PREF_ZONES_ETAG, etag)
+            .putBoolean(PREF_ZONES_LOADED, true)
+            .apply()
     }
 
     fun evaluate(context: Context, location: Location): ZoneEvaluation = try {

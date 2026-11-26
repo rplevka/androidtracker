@@ -172,7 +172,8 @@ class TrackerService : Service() {
             )
         if (locationDue) preferences.edit().putLong(PREF_LAST_LOCATION_ATTEMPT_AT, now).apply()
         val lowBattery = !charging && battery in 0..5
-        if (locationDue && !lowBattery && hasLocationPermission()) {
+        val urgentLowBattery = lowBattery && shouldRequestLocationAtLowBattery(activePolicy)
+        if (locationDue && (!lowBattery || urgentLowBattery) && hasLocationPermission()) {
             mainHandler.post {
                 requestLocation(base, token, config, syncDue, configFetched, configAcknowledged, configError)
             }
@@ -433,7 +434,15 @@ class TrackerService : Service() {
                 zonesById[stored.zoneId]?.let { BoostPlanner.boostFor(it, stored.direction) != null } == true
             }
             .map { it.toActiveBoost() }
-        val selection = selectPolicy(now, zone, config, zones, states, boosts)
+        val selection = selectPolicy(
+            now = now,
+            zone = zone,
+            config = config,
+            zones = zones,
+            zoneStates = states,
+            boosts = boosts,
+            zoneCacheLoaded = ZoneStore.isLoaded(this),
+        )
         val next = nextPolicyChange(now, zone, config, boosts)
         return finalizePolicy(selection, battery, charging, next)
     }
