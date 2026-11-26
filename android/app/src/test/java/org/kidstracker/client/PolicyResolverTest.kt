@@ -273,4 +273,142 @@ class PolicyResolverTest {
         assertEquals(cap, result.safetyCap)
         assertNull(result.activeScheduleId)
     }
+
+    @Test
+    fun manualOverrideBypassesBatteryAndSafetyCap() {
+        val override = ManualOverride(15, 30, Instant.parse("2026-11-23T14:15:00Z"))
+        val cap = SafetyCap(true, 30, 60)
+        val selection = selectPolicy(
+            now = Instant.parse("2026-11-23T13:45:00Z"),
+            zone = prague,
+            config = config(override = override, cap = cap),
+            zones = listOf(zone(id = "school", allowed = true)),
+            zoneStates = mapOf("school" to ZoneState(ZoneGeofence.STATE_OUTSIDE)),
+            boosts = emptyList(),
+        )
+        val effective = finalizePolicy(selection, batteryPercent = 5, charging = false)
+        assertEquals(PolicySource.MANUAL, effective.source)
+        assertEquals(15, effective.locationIntervalSeconds)
+        assertEquals(30, effective.syncIntervalSeconds)
+        assertFalse(effective.safetyCapApplied)
+        assertEquals(override.overrideUntil, effective.overrideUntil)
+    }
+
+    @Test
+    fun batteryMultipliersApplyToAutomaticPolicies() {
+        val selection = selectPolicy(
+            now = Instant.parse("2026-11-23T13:45:00Z"),
+            zone = prague,
+            config = config(listOf(schedule("school", location = 10, sync = 30))),
+            zones = emptyList(),
+            zoneStates = emptyMap(),
+            boosts = emptyList(),
+        )
+        val effective = finalizePolicy(selection, batteryPercent = 25, charging = false)
+        assertEquals(20, effective.locationIntervalSeconds)
+        assertEquals(60, effective.syncIntervalSeconds)
+    }
+
+    @Test
+    fun safetyCapShortensOnlyOutsideAllowedAreas() {
+        val cap = SafetyCap(true, 30, 60)
+        val base = TrackerConfig(
+            locationIntervalSeconds = 1800,
+            syncIntervalSeconds = 3600,
+            safetyCap = cap,
+        )
+        val allowed = zone(id = "school", allowed = true)
+        val outsideSelection = selectPolicy(
+            now = Instant.parse("2026-11-23T13:45:00Z"),
+            zone = prague,
+            config = base,
+            zones = listOf(allowed),
+            zoneStates = mapOf("school" to ZoneState(ZoneGeofence.STATE_OUTSIDE)),
+            boosts = emptyList(),
+        )
+        val outside = finalizePolicy(outsideSelection, batteryPercent = 100, charging = false)
+        assertEquals(30, outside.locationIntervalSeconds)
+        assertEquals(60, outside.syncIntervalSeconds)
+        assertTrue(outside.safetyCapApplied)
+
+        val insideSelection = selectPolicy(
+            now = Instant.parse("2026-11-23T13:45:00Z"),
+            zone = prague,
+            config = base,
+            zones = listOf(allowed),
+            zoneStates = mapOf("school" to ZoneState(ZoneGeofence.STATE_INSIDE)),
+            boosts = emptyList(),
+        )
+        val inside = finalizePolicy(insideSelection, batteryPercent = 100, charging = false)
+        assertEquals(1800, inside.locationIntervalSeconds)
+        assertEquals(3600, inside.syncIntervalSeconds)
+        assertFalse(inside.safetyCapApplied)
+
+        val noAllowedSelection = selectPolicy(
+            now = Instant.parse("2026-11-23T13:45:00Z"),
+            zone = prague,
+            config = base,
+            zones = emptyList(),
+            zoneStates = emptyMap(),
+            boosts = emptyList(),
+        )
+        val noAllowed = finalizePolicy(noAllowedSelection, batteryPercent = 100, charging = false)
+        assertEquals(1800, noAllowed.locationIntervalSeconds)
+        assertFalse(noAllowed.safetyCapApplied)
+    }
+
+    @Test
+    fun nextPolicyChangeFindsTheNextScheduleStart() {
+        val result = nextPolicyChange(
+            now = Instant.parse("2026-11-23T13:00:00Z"),
+            zone = prague,
+            config = config(listOf(schedule("school"))),
+            boosts = emptyList(),
+        )
+        assertEquals(Instant.parse("2026-11-23T13:45:00Z"), result?.first)
+        assertEquals("schedule_start", result?.second)
+    }
+
+    @Test
+    fun nextPolicyChangePrefersAnEarlierOverrideExpiry() {
+        val override = ManualOverride(15, 30, Instant.parse("2026-11-23T13:30:00Z"))
+        val result = nextPolicyChange(
+            now = Instant.parse("2026-11-23T13:00:00Z"),
+            zone = prague,
+            config = config(listOf(schedule("school")), override),
+            boosts = emptyList(),
+        )
+        assertEquals(Instant.parse("2026-11-23T13:30:00Z"), result?.first)
+        assertEquals("override_end", result?.second)
+    }
+
+    @Test
+    fun nextPolicyChangeFallsBackToMidnight() {
+        val result = nextPolicyChange(
+            now = Instant.parse("2026-11-23T13:00:00Z"),
+            zone = prague,
+            config = config(),
+            boosts = emptyList(),
+        )
+        assertEquals(Instant.parse("2026-11-23T23:00:00Z"), result?.first)
+        assertEquals("midnight", result?.second)
+    }
+
+    @Test
+    fun finalizePopulatesTheNextChangeFields() {
+        val config = config(listOf(schedule("school")))
+        val now = Instant.parse("2026-11-23T13:00:00Z")
+        val selection = selectPolicy(
+            now = now,
+            zone = prague,
+            config = config,
+            zones = emptyList(),
+            zoneStates = emptyMap(),
+            boosts = emptyList(),
+        )
+        val next = nextPolicyChange(now, prague, config, emptyList())
+        val effective = finalizePolicy(selection, batteryPercent = 100, charging = false, nextChange = next)
+        assertEquals(next?.first, effective.nextChangeAt)
+        assertEquals(next?.second, effective.nextChangeReason)
+    }
 }

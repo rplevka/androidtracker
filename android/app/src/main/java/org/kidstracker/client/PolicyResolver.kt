@@ -2,6 +2,7 @@ package org.kidstracker.client
 
 import java.time.Instant
 import java.time.ZoneId
+import kotlin.math.min
 
 enum class PolicySource(val wire: String) {
     MANUAL("manual"),
@@ -29,6 +30,7 @@ data class PolicySelection(
     val insideAllowedArea: Boolean,
     val hasAllowedAreas: Boolean,
     val safetyCap: SafetyCap?,
+    val overrideUntil: Instant?,
 )
 
 fun Schedule.isActiveAt(now: Instant, zone: ZoneId): Boolean {
@@ -69,6 +71,7 @@ fun selectPolicy(
             insideAllowedArea = insideAllowedArea,
             hasAllowedAreas = hasAllowedAreas,
             safetyCap = cap,
+            overrideUntil = override.overrideUntil,
         )
     }
 
@@ -92,6 +95,7 @@ fun selectPolicy(
             insideAllowedArea = insideAllowedArea,
             hasAllowedAreas = hasAllowedAreas,
             safetyCap = cap,
+            overrideUntil = null,
         )
     }
 
@@ -115,6 +119,7 @@ fun selectPolicy(
             insideAllowedArea = insideAllowedArea,
             hasAllowedAreas = hasAllowedAreas,
             safetyCap = cap,
+            overrideUntil = null,
         )
     }
 
@@ -143,6 +148,7 @@ fun selectPolicy(
             insideAllowedArea = insideAllowedArea,
             hasAllowedAreas = hasAllowedAreas,
             safetyCap = cap,
+            overrideUntil = null,
         )
     }
 
@@ -156,5 +162,97 @@ fun selectPolicy(
         insideAllowedArea = insideAllowedArea,
         hasAllowedAreas = hasAllowedAreas,
         safetyCap = cap,
+        overrideUntil = null,
     )
+}
+
+data class EffectivePolicy(
+    val locationIntervalSeconds: Int,
+    val syncIntervalSeconds: Int,
+    val source: PolicySource,
+    val activeScheduleId: String?,
+    val activeZoneId: String?,
+    val manual: Boolean,
+    val insideAllowedArea: Boolean,
+    val safetyCapApplied: Boolean,
+    val overrideUntil: Instant?,
+    val nextChangeAt: Instant?,
+    val nextChangeReason: String?,
+)
+
+fun finalizePolicy(
+    selection: PolicySelection,
+    batteryPercent: Int,
+    charging: Boolean,
+    nextChange: Pair<Instant, String>? = null,
+): EffectivePolicy {
+    var location = selection.locationIntervalSeconds
+    var sync = selection.syncIntervalSeconds
+    var capApplied = false
+
+    if (!selection.manual) {
+        location = CyclePolicy.effectiveIntervalSeconds(location, batteryPercent, charging)
+        sync = CyclePolicy.effectiveIntervalSeconds(sync, batteryPercent, charging)
+        val cap = selection.safetyCap
+        if (selection.hasAllowedAreas && !selection.insideAllowedArea && cap?.enabled == true) {
+            if (location > cap.locationIntervalSeconds) {
+                location = cap.locationIntervalSeconds
+                capApplied = true
+            }
+            if (sync > cap.syncIntervalSeconds) {
+                sync = cap.syncIntervalSeconds
+                capApplied = true
+            }
+        }
+    }
+
+    return EffectivePolicy(
+        locationIntervalSeconds = min(location, 86400),
+        syncIntervalSeconds = min(sync, 86400),
+        source = selection.source,
+        activeScheduleId = selection.activeScheduleId,
+        activeZoneId = selection.activeZoneId,
+        manual = selection.manual,
+        insideAllowedArea = selection.insideAllowedArea,
+        safetyCapApplied = capApplied,
+        overrideUntil = selection.overrideUntil,
+        nextChangeAt = nextChange?.first,
+        nextChangeReason = nextChange?.second,
+    )
+}
+
+fun nextPolicyChange(
+    now: Instant,
+    zone: ZoneId,
+    config: TrackerConfig,
+    boosts: List<ActiveBoost>,
+): Pair<Instant, String>? {
+    val candidates = mutableListOf<Pair<Instant, String>>()
+
+    config.manualOverride?.let {
+        if (it.overrideUntil.isAfter(now)) candidates.add(it.overrideUntil to "override_end")
+    }
+    boosts.filter { it.until.isAfter(now) }.forEach {
+        candidates.add(it.until to "boost_end")
+    }
+
+    val local = now.atZone(zone)
+    for (offset in -1..7) {
+        val date = local.toLocalDate().plusDays(offset.toLong())
+        for (schedule in config.schedules.filter { it.enabled }) {
+            if (date.dayOfWeek.value !in schedule.days) continue
+            val start = date.atTime(schedule.startMinute / 60, schedule.startMinute % 60)
+                .atZone(zone).toInstant()
+            val endDate = if (schedule.endMinute <= schedule.startMinute) date.plusDays(1) else date
+            val end = endDate.atTime(schedule.endMinute / 60, schedule.endMinute % 60)
+                .atZone(zone).toInstant()
+            if (start.isAfter(now)) candidates.add(start to "schedule_start")
+            if (end.isAfter(now)) candidates.add(end to "schedule_end")
+        }
+    }
+
+    val midnight = local.toLocalDate().plusDays(1).atStartOfDay(zone).toInstant()
+    if (midnight.isAfter(now)) candidates.add(midnight to "midnight")
+
+    return candidates.minWithOrNull(compareBy { it.first })
 }
