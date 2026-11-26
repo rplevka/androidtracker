@@ -439,7 +439,7 @@ class TrackerService : Service() {
             if (status == 401 || status == 403) throw DeviceAuthorizationException()
             if (status !in 200..299) throw IllegalStateException("Config request failed: $status")
             return ConfigFetchResult(
-                parseConfig(JSONObject(body)),
+                parseTrackerConfig(JSONObject(body)),
                 connection.getHeaderField("X-Zones-ETag"),
             )
         } finally {
@@ -505,7 +505,7 @@ class TrackerService : Service() {
     }
 
     private fun saveConfig(config: TrackerConfig) {
-        preferences.edit().putString(PREF_CONFIG, configJSON(config).toString()).apply()
+        preferences.edit().putString(PREF_CONFIG, config.toJson().toString()).apply()
     }
 
     private fun saveBatteryState(battery: Int, charging: Boolean) {
@@ -633,27 +633,8 @@ class TrackerService : Service() {
             ?.bufferedReader()?.use { it.readText() }.orEmpty()
 
     private fun cachedConfig(): TrackerConfig = try {
-        parseConfig(JSONObject(preferences.getString(PREF_CONFIG, "{}")))
+        parseTrackerConfig(JSONObject(preferences.getString(PREF_CONFIG, "{}")))
     } catch (_: Exception) { TrackerConfig() }
-
-    private fun parseConfig(json: JSONObject) = TrackerConfig(
-        enabled = json.optBoolean("enabled", true),
-        locationIntervalSeconds = json.optInt("location_interval_seconds", 900).coerceIn(5, 86400),
-        syncIntervalSeconds = json.optInt("sync_interval_seconds", 900).coerceIn(5, 86400),
-        sleepDurationSeconds = json.optInt("sleep_duration_seconds", 3600).coerceIn(10, 604800),
-        gpsTimeoutSeconds = json.optInt("gps_timeout_seconds", 60).coerceIn(5, 180),
-        minDistanceMeters = json.optDouble("min_distance_meters", 0.0).toFloat().coerceAtLeast(0f),
-        version = json.optLong("version", 1),
-    )
-
-    private fun configJSON(config: TrackerConfig) = JSONObject()
-        .put("enabled", config.enabled)
-        .put("location_interval_seconds", config.locationIntervalSeconds)
-        .put("sync_interval_seconds", config.syncIntervalSeconds)
-        .put("sleep_duration_seconds", config.sleepDurationSeconds)
-        .put("gps_timeout_seconds", config.gpsTimeoutSeconds)
-        .put("min_distance_meters", config.minDistanceMeters.toDouble())
-        .put("version", config.version)
 
     private fun batteryPercent(): Int {
         val battery = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return -1
