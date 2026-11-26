@@ -211,23 +211,35 @@ type Zone struct {
 }
 
 type ZoneInput struct {
-	Name         string          `json:"name"`
-	Kind         string          `json:"kind"`
-	Color        string          `json:"color"`
-	HysteresisM  *float64        `json:"hysteresis_m"`
-	DwellSeconds *int            `json:"dwell_seconds"`
-	Geometry     json.RawMessage `json:"geometry"`
-	DeviceIDs    []string        `json:"device_ids"`
+	Name            string           `json:"name"`
+	Kind            string           `json:"kind"`
+	Color           string           `json:"color"`
+	HysteresisM     *float64         `json:"hysteresis_m"`
+	DwellSeconds    *int             `json:"dwell_seconds"`
+	Geometry        json.RawMessage  `json:"geometry"`
+	DeviceIDs       []string         `json:"device_ids"`
+	Priority        *int             `json:"priority"`
+	AllowedArea     *bool            `json:"allowed_area"`
+	SteadyState     *ZoneSteadyState `json:"steady_state"`
+	OnEnter         *ZoneBoost       `json:"on_enter"`
+	OnExit          *ZoneBoost       `json:"on_exit"`
+	CooldownSeconds *int             `json:"cooldown_seconds"`
 }
 
 type ZonePatch struct {
-	Name         *string         `json:"name"`
-	Kind         *string         `json:"kind"`
-	Color        *string         `json:"color"`
-	HysteresisM  *float64        `json:"hysteresis_m"`
-	DwellSeconds *int            `json:"dwell_seconds"`
-	Geometry     json.RawMessage `json:"geometry"`
-	DeviceIDs    *[]string       `json:"device_ids"`
+	Name            *string          `json:"name"`
+	Kind            *string          `json:"kind"`
+	Color           *string          `json:"color"`
+	HysteresisM     *float64         `json:"hysteresis_m"`
+	DwellSeconds    *int             `json:"dwell_seconds"`
+	Geometry        json.RawMessage  `json:"geometry"`
+	DeviceIDs       *[]string        `json:"device_ids"`
+	Priority        *int             `json:"priority"`
+	AllowedArea     *bool            `json:"allowed_area"`
+	SteadyState     *ZoneSteadyState `json:"steady_state"`
+	OnEnter         *ZoneBoost       `json:"on_enter"`
+	OnExit          *ZoneBoost       `json:"on_exit"`
+	CooldownSeconds *int             `json:"cooldown_seconds"`
 }
 
 type ZoneRef struct {

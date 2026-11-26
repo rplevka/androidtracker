@@ -248,11 +248,11 @@ func (p *Postgres) RecordLocations(ctx context.Context, deviceID string, locatio
 	}
 	zoneRows := make([]zoneRow, 0)
 	rows, err := tx.Query(ctx, `
-		SELECT z.id, z.name, z.kind, z.color, z.hysteresis_m, z.dwell_seconds, dz.priority, z.version
+		SELECT z.id, z.name, z.kind, z.color, z.hysteresis_m, z.dwell_seconds, z.priority, z.version
 		FROM zones z
 		JOIN device_zones dz ON dz.zone_id = z.id
 		WHERE dz.device_id = $1
-		ORDER BY dz.priority DESC, lower(z.name)`, deviceID)
+		ORDER BY z.priority DESC, lower(z.name)`, deviceID)
 	if err != nil {
 		return nil, err
 	}
@@ -301,7 +301,7 @@ func (p *Postgres) RecordLocations(ctx context.Context, deviceID string, locatio
 		) pt
 		JOIN device_zones dz ON dz.device_id = $1
 		JOIN zones z ON z.id = dz.zone_id
-		ORDER BY p.id, dz.priority DESC, lower(z.name)`, deviceID, ids, latitudes, longitudes)
+		ORDER BY p.id, z.priority DESC, lower(z.name)`, deviceID, ids, latitudes, longitudes)
 	if err != nil {
 		return nil, err
 	}
@@ -525,6 +525,11 @@ func (p *Postgres) GetConfig(ctx context.Context, deviceID string) (domain.Confi
 func (p *Postgres) ListZones(ctx context.Context) ([]domain.Zone, error) {
 	rows, err := p.pool.Query(ctx, `
 		SELECT z.id, z.name, z.kind, z.color, z.hysteresis_m, z.dwell_seconds, z.version,
+			z.priority, z.allowed_area, z.steady_state_mode,
+			z.steady_location_interval_seconds, z.steady_sync_interval_seconds,
+			z.enter_boost_enabled, z.enter_boost_seconds, z.enter_location_interval_seconds, z.enter_sync_interval_seconds,
+			z.exit_boost_enabled, z.exit_boost_seconds, z.exit_location_interval_seconds, z.exit_sync_interval_seconds,
+			z.cooldown_seconds,
 			ST_AsGeoJSON(z.geom), ST_Area(z.geom), z.created_at, z.updated_at,
 			COALESCE(array_agg(dz.device_id) FILTER (WHERE dz.device_id IS NOT NULL), '{}')
 		FROM zones z
@@ -549,6 +554,11 @@ func (p *Postgres) ListZones(ctx context.Context) ([]domain.Zone, error) {
 func (p *Postgres) GetZone(ctx context.Context, id string) (domain.Zone, error) {
 	row := p.pool.QueryRow(ctx, `
 		SELECT z.id, z.name, z.kind, z.color, z.hysteresis_m, z.dwell_seconds, z.version,
+			z.priority, z.allowed_area, z.steady_state_mode,
+			z.steady_location_interval_seconds, z.steady_sync_interval_seconds,
+			z.enter_boost_enabled, z.enter_boost_seconds, z.enter_location_interval_seconds, z.enter_sync_interval_seconds,
+			z.exit_boost_enabled, z.exit_boost_seconds, z.exit_location_interval_seconds, z.exit_sync_interval_seconds,
+			z.cooldown_seconds,
 			ST_AsGeoJSON(z.geom), ST_Area(z.geom), z.created_at, z.updated_at,
 			COALESCE(array_agg(dz.device_id) FILTER (WHERE dz.device_id IS NOT NULL), '{}')
 		FROM zones z
@@ -566,14 +576,145 @@ type rowScanner interface {
 	Scan(...any) error
 }
 
+const (
+	zoneSteadyStateInherit          = "inherit"
+	zoneDefaultCooldownSeconds      = 300
+	zoneDefaultBoostSeconds         = 600
+	zoneDefaultBoostLocationSeconds = 10
+	zoneDefaultBoostSyncSeconds     = 30
+)
+
+type zonePolicyScan struct {
+	priority        int
+	allowedArea     bool
+	steadyMode      string
+	steadyLocation  *int
+	steadySync      *int
+	enterEnabled    bool
+	enterSeconds    int
+	enterLocation   int
+	enterSync       int
+	exitEnabled     bool
+	exitSeconds     int
+	exitLocation    int
+	exitSync        int
+	cooldownSeconds int
+}
+
+func (scan *zonePolicyScan) dest() []any {
+	return []any{
+		&scan.priority, &scan.allowedArea, &scan.steadyMode,
+		&scan.steadyLocation, &scan.steadySync,
+		&scan.enterEnabled, &scan.enterSeconds, &scan.enterLocation, &scan.enterSync,
+		&scan.exitEnabled, &scan.exitSeconds, &scan.exitLocation, &scan.exitSync,
+		&scan.cooldownSeconds,
+	}
+}
+
+func (scan *zonePolicyScan) apply(zone *domain.Zone) {
+	zone.Priority = scan.priority
+	zone.AllowedArea = scan.allowedArea
+	mode := scan.steadyMode
+	if mode == "" {
+		mode = zoneSteadyStateInherit
+	}
+	zone.SteadyState = domain.ZoneSteadyState{
+		Mode:                    mode,
+		LocationIntervalSeconds: scan.steadyLocation,
+		SyncIntervalSeconds:     scan.steadySync,
+	}
+	zone.OnEnter = domain.ZoneBoost{
+		Enabled:                 scan.enterEnabled,
+		Seconds:                 scan.enterSeconds,
+		LocationIntervalSeconds: scan.enterLocation,
+		SyncIntervalSeconds:     scan.enterSync,
+	}
+	zone.OnExit = domain.ZoneBoost{
+		Enabled:                 scan.exitEnabled,
+		Seconds:                 scan.exitSeconds,
+		LocationIntervalSeconds: scan.exitLocation,
+		SyncIntervalSeconds:     scan.exitSync,
+	}
+	zone.CooldownSeconds = scan.cooldownSeconds
+}
+
+func defaultZoneBoost() domain.ZoneBoost {
+	return domain.ZoneBoost{
+		Seconds:                 zoneDefaultBoostSeconds,
+		LocationIntervalSeconds: zoneDefaultBoostLocationSeconds,
+		SyncIntervalSeconds:     zoneDefaultBoostSyncSeconds,
+	}
+}
+
+func applyZoneBoostDefaults(boost domain.ZoneBoost) domain.ZoneBoost {
+	if boost.Seconds == 0 {
+		boost.Seconds = zoneDefaultBoostSeconds
+	}
+	if boost.LocationIntervalSeconds == 0 {
+		boost.LocationIntervalSeconds = zoneDefaultBoostLocationSeconds
+	}
+	if boost.SyncIntervalSeconds == 0 {
+		boost.SyncIntervalSeconds = zoneDefaultBoostSyncSeconds
+	}
+	return boost
+}
+
+func zonePolicyFromInput(input domain.ZoneInput) (int, bool, domain.ZoneSteadyState, domain.ZoneBoost, domain.ZoneBoost, int) {
+	priority := 0
+	allowedArea := false
+	steadyState := domain.ZoneSteadyState{Mode: zoneSteadyStateInherit}
+	onEnter := defaultZoneBoost()
+	onExit := defaultZoneBoost()
+	cooldownSeconds := zoneDefaultCooldownSeconds
+	if input.Priority != nil {
+		priority = *input.Priority
+	}
+	if input.AllowedArea != nil {
+		allowedArea = *input.AllowedArea
+	}
+	if input.SteadyState != nil {
+		steadyState = *input.SteadyState
+		if steadyState.Mode == "" {
+			steadyState.Mode = zoneSteadyStateInherit
+		}
+	}
+	if input.OnEnter != nil {
+		onEnter = applyZoneBoostDefaults(*input.OnEnter)
+	}
+	if input.OnExit != nil {
+		onExit = applyZoneBoostDefaults(*input.OnExit)
+	}
+	if input.CooldownSeconds != nil {
+		cooldownSeconds = *input.CooldownSeconds
+	}
+	return priority, allowedArea, steadyState, onEnter, onExit, cooldownSeconds
+}
+
+func sameOptionalInt(a, b *int) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
+func sameZoneSteadyState(a, b domain.ZoneSteadyState) bool {
+	return a.Mode == b.Mode &&
+		sameOptionalInt(a.LocationIntervalSeconds, b.LocationIntervalSeconds) &&
+		sameOptionalInt(a.SyncIntervalSeconds, b.SyncIntervalSeconds)
+}
+
 func scanZone(row rowScanner) (domain.Zone, error) {
 	var zone domain.Zone
+	var policy zonePolicyScan
 	var geometry string
-	if err := row.Scan(&zone.ID, &zone.Name, &zone.Kind, &zone.Color, &zone.HysteresisM,
-		&zone.DwellSeconds, &zone.Version, &geometry, &zone.AreaM2, &zone.CreatedAt,
-		&zone.UpdatedAt, &zone.DeviceIDs); err != nil {
+	dest := []any{&zone.ID, &zone.Name, &zone.Kind, &zone.Color, &zone.HysteresisM,
+		&zone.DwellSeconds, &zone.Version}
+	dest = append(dest, policy.dest()...)
+	dest = append(dest, &geometry, &zone.AreaM2, &zone.CreatedAt, &zone.UpdatedAt, &zone.DeviceIDs)
+	if err := row.Scan(dest...); err != nil {
 		return domain.Zone{}, err
 	}
+	policy.apply(&zone)
 	zone.Geometry = json.RawMessage(geometry)
 	return zone, nil
 }
@@ -597,8 +738,14 @@ func (p *Postgres) CreateZone(ctx context.Context, id string, input domain.ZoneI
 			return domain.Zone{}, ErrNotFound
 		}
 	}
+	priority, allowedArea, steadyState, onEnter, onExit, cooldownSeconds := zonePolicyFromInput(input)
 	var zone domain.Zone
+	var policy zonePolicyScan
 	var geometry string
+	dest := []any{&zone.ID, &zone.Name, &zone.Kind, &zone.Color, &zone.HysteresisM,
+		&zone.DwellSeconds, &zone.Version}
+	dest = append(dest, policy.dest()...)
+	dest = append(dest, &geometry, &zone.AreaM2, &zone.CreatedAt, &zone.UpdatedAt)
 	err = tx.QueryRow(ctx, `
 		WITH input AS (
 			SELECT ST_Multi(ST_SetSRID(ST_GeomFromGeoJSON($7), 4326)) AS g
@@ -608,14 +755,28 @@ func (p *Postgres) CreateZone(ctx context.Context, id string, input domain.ZoneI
 					THEN g ELSE ST_Multi(ST_SimplifyPreserveTopology(g, 0.00005)) END AS dg
 			FROM input
 		)
-		INSERT INTO zones (id, name, kind, color, hysteresis_m, dwell_seconds, geom, device_geom)
-		SELECT $1, $2, $3, $4, $5, $6, g::geography, dg::geography FROM prepared
+		INSERT INTO zones (id, name, kind, color, hysteresis_m, dwell_seconds, geom, device_geom,
+			priority, allowed_area, steady_state_mode, steady_location_interval_seconds,
+			steady_sync_interval_seconds, enter_boost_enabled, enter_boost_seconds,
+			enter_location_interval_seconds, enter_sync_interval_seconds, exit_boost_enabled,
+			exit_boost_seconds, exit_location_interval_seconds, exit_sync_interval_seconds,
+			cooldown_seconds)
+		SELECT $1, $2, $3, $4, $5, $6, g::geography, dg::geography,
+			$8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21
+		FROM prepared
 		RETURNING id, name, kind, color, hysteresis_m, dwell_seconds, version,
+			priority, allowed_area, steady_state_mode, steady_location_interval_seconds,
+			steady_sync_interval_seconds, enter_boost_enabled, enter_boost_seconds,
+			enter_location_interval_seconds, enter_sync_interval_seconds, exit_boost_enabled,
+			exit_boost_seconds, exit_location_interval_seconds, exit_sync_interval_seconds,
+			cooldown_seconds,
 			ST_AsGeoJSON(geom), ST_Area(geom), created_at, updated_at`,
 		id, input.Name, input.Kind, input.Color, input.HysteresisM, input.DwellSeconds,
-		string(input.Geometry)).Scan(&zone.ID, &zone.Name, &zone.Kind, &zone.Color,
-		&zone.HysteresisM, &zone.DwellSeconds, &zone.Version, &geometry, &zone.AreaM2,
-		&zone.CreatedAt, &zone.UpdatedAt)
+		string(input.Geometry), priority, allowedArea, steadyState.Mode,
+		steadyState.LocationIntervalSeconds, steadyState.SyncIntervalSeconds,
+		onEnter.Enabled, onEnter.Seconds, onEnter.LocationIntervalSeconds, onEnter.SyncIntervalSeconds,
+		onExit.Enabled, onExit.Seconds, onExit.LocationIntervalSeconds, onExit.SyncIntervalSeconds,
+		cooldownSeconds).Scan(dest...)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
@@ -623,6 +784,7 @@ func (p *Postgres) CreateZone(ctx context.Context, id string, input domain.ZoneI
 		}
 		return domain.Zone{}, err
 	}
+	policy.apply(&zone)
 	zone.Geometry = json.RawMessage(geometry)
 	zone.DeviceIDs = deviceIDs
 	for _, deviceID := range deviceIDs {
@@ -645,19 +807,28 @@ func (p *Postgres) UpdateZone(ctx context.Context, id string, patch domain.ZoneP
 	defer tx.Rollback(ctx)
 
 	var current domain.Zone
+	var policy zonePolicyScan
 	var geometry string
+	dest := []any{&current.ID, &current.Name, &current.Kind, &current.Color, &current.HysteresisM,
+		&current.DwellSeconds, &current.Version}
+	dest = append(dest, policy.dest()...)
+	dest = append(dest, &geometry, &current.AreaM2, &current.CreatedAt, &current.UpdatedAt)
 	err = tx.QueryRow(ctx, `
 		SELECT id, name, kind, color, hysteresis_m, dwell_seconds, version,
+			priority, allowed_area, steady_state_mode, steady_location_interval_seconds,
+			steady_sync_interval_seconds, enter_boost_enabled, enter_boost_seconds,
+			enter_location_interval_seconds, enter_sync_interval_seconds, exit_boost_enabled,
+			exit_boost_seconds, exit_location_interval_seconds, exit_sync_interval_seconds,
+			cooldown_seconds,
 			ST_AsGeoJSON(geom), ST_Area(geom), created_at, updated_at
-		FROM zones WHERE id = $1 FOR UPDATE`, id).Scan(&current.ID, &current.Name, &current.Kind,
-		&current.Color, &current.HysteresisM, &current.DwellSeconds, &current.Version,
-		&geometry, &current.AreaM2, &current.CreatedAt, &current.UpdatedAt)
+		FROM zones WHERE id = $1 FOR UPDATE`, id).Scan(dest...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Zone{}, nil, ErrNotFound
 	}
 	if err != nil {
 		return domain.Zone{}, nil, err
 	}
+	policy.apply(&current)
 	current.Geometry = json.RawMessage(geometry)
 
 	oldDeviceIDs := make([]string, 0)
@@ -699,6 +870,42 @@ func (p *Postgres) UpdateZone(ctx context.Context, id string, patch domain.ZoneP
 		current.DwellSeconds = *patch.DwellSeconds
 		zoneChanged = true
 	}
+	if patch.Priority != nil && *patch.Priority != current.Priority {
+		current.Priority = *patch.Priority
+		zoneChanged = true
+	}
+	if patch.AllowedArea != nil && *patch.AllowedArea != current.AllowedArea {
+		current.AllowedArea = *patch.AllowedArea
+		zoneChanged = true
+	}
+	if patch.SteadyState != nil {
+		steadyState := *patch.SteadyState
+		if steadyState.Mode == "" {
+			steadyState.Mode = zoneSteadyStateInherit
+		}
+		if !sameZoneSteadyState(steadyState, current.SteadyState) {
+			current.SteadyState = steadyState
+			zoneChanged = true
+		}
+	}
+	if patch.OnEnter != nil {
+		onEnter := applyZoneBoostDefaults(*patch.OnEnter)
+		if onEnter != current.OnEnter {
+			current.OnEnter = onEnter
+			zoneChanged = true
+		}
+	}
+	if patch.OnExit != nil {
+		onExit := applyZoneBoostDefaults(*patch.OnExit)
+		if onExit != current.OnExit {
+			current.OnExit = onExit
+			zoneChanged = true
+		}
+	}
+	if patch.CooldownSeconds != nil && *patch.CooldownSeconds != current.CooldownSeconds {
+		current.CooldownSeconds = *patch.CooldownSeconds
+		zoneChanged = true
+	}
 	if len(patch.Geometry) > 0 && string(patch.Geometry) != "null" {
 		if err := validateZoneGeometry(ctx, tx, patch.Geometry); err != nil {
 			return domain.Zone{}, nil, err
@@ -726,17 +933,41 @@ func (p *Postgres) UpdateZone(ctx context.Context, id string, patch domain.ZoneP
 				UPDATE zones SET name = $2, kind = $3, color = $4, hysteresis_m = $5,
 					dwell_seconds = $6, geom = prepared.g::geography,
 					device_geom = prepared.dg::geography,
+					priority = $8, allowed_area = $9, steady_state_mode = $10,
+					steady_location_interval_seconds = $11, steady_sync_interval_seconds = $12,
+					enter_boost_enabled = $13, enter_boost_seconds = $14,
+					enter_location_interval_seconds = $15, enter_sync_interval_seconds = $16,
+					exit_boost_enabled = $17, exit_boost_seconds = $18,
+					exit_location_interval_seconds = $19, exit_sync_interval_seconds = $20,
+					cooldown_seconds = $21,
 					version = version + 1, updated_at = now()
 				FROM prepared WHERE zones.id = $1`,
 				id, current.Name, current.Kind, current.Color, current.HysteresisM,
-				current.DwellSeconds, string(patch.Geometry))
+				current.DwellSeconds, string(patch.Geometry), current.Priority, current.AllowedArea,
+				current.SteadyState.Mode, current.SteadyState.LocationIntervalSeconds,
+				current.SteadyState.SyncIntervalSeconds, current.OnEnter.Enabled, current.OnEnter.Seconds,
+				current.OnEnter.LocationIntervalSeconds, current.OnEnter.SyncIntervalSeconds,
+				current.OnExit.Enabled, current.OnExit.Seconds, current.OnExit.LocationIntervalSeconds,
+				current.OnExit.SyncIntervalSeconds, current.CooldownSeconds)
 		} else {
 			_, err = tx.Exec(ctx, `UPDATE zones SET name = $2, kind = $3, color = $4,
 				hysteresis_m = $5, dwell_seconds = $6,
+				priority = $8, allowed_area = $9, steady_state_mode = $10,
+				steady_location_interval_seconds = $11, steady_sync_interval_seconds = $12,
+				enter_boost_enabled = $13, enter_boost_seconds = $14,
+				enter_location_interval_seconds = $15, enter_sync_interval_seconds = $16,
+				exit_boost_enabled = $17, exit_boost_seconds = $18,
+				exit_location_interval_seconds = $19, exit_sync_interval_seconds = $20,
+				cooldown_seconds = $21,
 				version = version + CASE WHEN $7 THEN 1 ELSE 0 END, updated_at = now()
 				WHERE id = $1`,
 				id, current.Name, current.Kind, current.Color, current.HysteresisM,
-				current.DwellSeconds, zoneChanged)
+				current.DwellSeconds, zoneChanged, current.Priority, current.AllowedArea,
+				current.SteadyState.Mode, current.SteadyState.LocationIntervalSeconds,
+				current.SteadyState.SyncIntervalSeconds, current.OnEnter.Enabled, current.OnEnter.Seconds,
+				current.OnEnter.LocationIntervalSeconds, current.OnEnter.SyncIntervalSeconds,
+				current.OnExit.Enabled, current.OnExit.Seconds, current.OnExit.LocationIntervalSeconds,
+				current.OnExit.SyncIntervalSeconds, current.CooldownSeconds)
 		}
 		if err != nil {
 			var pgErr *pgconn.PgError
@@ -819,11 +1050,16 @@ func (p *Postgres) ListDeviceZones(ctx context.Context, deviceID string, withGeo
 	}
 	rows, err := p.pool.Query(ctx, fmt.Sprintf(`
 		SELECT z.id, z.name, z.kind, z.color, z.hysteresis_m, z.dwell_seconds, z.version,
-			dz.priority, %s, z.created_at, z.updated_at
+			z.priority, z.allowed_area, z.steady_state_mode,
+			z.steady_location_interval_seconds, z.steady_sync_interval_seconds,
+			z.enter_boost_enabled, z.enter_boost_seconds, z.enter_location_interval_seconds, z.enter_sync_interval_seconds,
+			z.exit_boost_enabled, z.exit_boost_seconds, z.exit_location_interval_seconds, z.exit_sync_interval_seconds,
+			z.cooldown_seconds,
+			%s, z.created_at, z.updated_at
 		FROM zones z
 		JOIN device_zones dz ON dz.zone_id = z.id
 		WHERE dz.device_id = $1
-		ORDER BY dz.priority DESC, lower(z.name)`, geometryColumn), deviceID)
+		ORDER BY z.priority DESC, lower(z.name)`, geometryColumn), deviceID)
 	if err != nil {
 		return nil, err
 	}
@@ -831,12 +1067,16 @@ func (p *Postgres) ListDeviceZones(ctx context.Context, deviceID string, withGeo
 	zones := make([]domain.Zone, 0)
 	for rows.Next() {
 		var zone domain.Zone
+		var policy zonePolicyScan
 		var geometry *string
-		if err := rows.Scan(&zone.ID, &zone.Name, &zone.Kind, &zone.Color, &zone.HysteresisM,
-			&zone.DwellSeconds, &zone.Version, &zone.Priority, &geometry,
-			&zone.CreatedAt, &zone.UpdatedAt); err != nil {
+		dest := []any{&zone.ID, &zone.Name, &zone.Kind, &zone.Color, &zone.HysteresisM,
+			&zone.DwellSeconds, &zone.Version}
+		dest = append(dest, policy.dest()...)
+		dest = append(dest, &geometry, &zone.CreatedAt, &zone.UpdatedAt)
+		if err := rows.Scan(dest...); err != nil {
 			return nil, err
 		}
+		policy.apply(&zone)
 		if geometry != nil {
 			zone.Geometry = json.RawMessage(*geometry)
 		}
@@ -920,10 +1160,16 @@ func uniqueStrings(values []string) []string {
 func (p *Postgres) allDeviceZones(ctx context.Context) (map[string][]domain.Zone, error) {
 	rows, err := p.pool.Query(ctx, `
 		SELECT dz.device_id, z.id, z.name, z.kind, z.color, z.hysteresis_m,
-			z.dwell_seconds, z.version, dz.priority, z.created_at, z.updated_at
+			z.dwell_seconds, z.version,
+			z.priority, z.allowed_area, z.steady_state_mode,
+			z.steady_location_interval_seconds, z.steady_sync_interval_seconds,
+			z.enter_boost_enabled, z.enter_boost_seconds, z.enter_location_interval_seconds, z.enter_sync_interval_seconds,
+			z.exit_boost_enabled, z.exit_boost_seconds, z.exit_location_interval_seconds, z.exit_sync_interval_seconds,
+			z.cooldown_seconds,
+			z.created_at, z.updated_at
 		FROM device_zones dz
 		JOIN zones z ON z.id = dz.zone_id
-		ORDER BY dz.device_id, dz.priority DESC, lower(z.name)`)
+		ORDER BY dz.device_id, z.priority DESC, lower(z.name)`)
 	if err != nil {
 		return nil, err
 	}
@@ -932,11 +1178,15 @@ func (p *Postgres) allDeviceZones(ctx context.Context) (map[string][]domain.Zone
 	for rows.Next() {
 		var deviceID string
 		var zone domain.Zone
-		if err := rows.Scan(&deviceID, &zone.ID, &zone.Name, &zone.Kind, &zone.Color,
-			&zone.HysteresisM, &zone.DwellSeconds, &zone.Version, &zone.Priority,
-			&zone.CreatedAt, &zone.UpdatedAt); err != nil {
+		var policy zonePolicyScan
+		dest := []any{&deviceID, &zone.ID, &zone.Name, &zone.Kind, &zone.Color,
+			&zone.HysteresisM, &zone.DwellSeconds, &zone.Version}
+		dest = append(dest, policy.dest()...)
+		dest = append(dest, &zone.CreatedAt, &zone.UpdatedAt)
+		if err := rows.Scan(dest...); err != nil {
 			return nil, err
 		}
+		policy.apply(&zone)
 		result[deviceID] = append(result[deviceID], zone)
 	}
 	return result, rows.Err()

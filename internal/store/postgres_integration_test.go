@@ -271,6 +271,167 @@ func TestPostgresPostGISRoundTrip(t *testing.T) {
 	}
 }
 
+func TestPostgresZonePolicyRoundTrip(t *testing.T) {
+	connectionString := os.Getenv("DATABASE_URL")
+	if connectionString == "" {
+		t.Skip("DATABASE_URL is not set")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	repository, err := Open(ctx, connectionString)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repository.Close()
+	if err := repository.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	deviceID := fmt.Sprintf("policy-device-%d", time.Now().UnixNano())
+	config := domain.DefaultConfig()
+	codeSum := sha256.Sum256([]byte("policy-enrollment-" + deviceID))
+	tokenSum := sha256.Sum256([]byte("policy-token-" + deviceID))
+	codeHash, tokenHash := hex.EncodeToString(codeSum[:]), hex.EncodeToString(tokenSum[:])
+	if _, err := repository.CreateDevice(ctx, deviceID, "Policy test", codeHash, config); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repository.Enroll(ctx, codeHash, tokenHash); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = repository.DeleteDevice(context.Background(), deviceID) }()
+
+	zoneID := fmt.Sprintf("policy-zone-%d", time.Now().UnixNano())
+	zoneName := fmt.Sprintf("Policy zone %d", time.Now().UnixNano())
+	geometry := json.RawMessage(`{"type":"Polygon","coordinates":[[[-0.13,51.49],[-0.11,51.49],[-0.11,51.51],[-0.13,51.51],[-0.13,51.49]]]}`)
+	priority, cooldown := 20, 300
+	hysteresis, dwell := 0.0, 0
+	allowedArea := true
+	steadyLocation, steadySync := 5, 10
+	steadyState := domain.ZoneSteadyState{Mode: "custom", LocationIntervalSeconds: &steadyLocation, SyncIntervalSeconds: &steadySync}
+	onEnter := domain.ZoneBoost{Enabled: true, Seconds: 600, LocationIntervalSeconds: 10, SyncIntervalSeconds: 30}
+	onExit := domain.ZoneBoost{Enabled: true, Seconds: 900, LocationIntervalSeconds: 15, SyncIntervalSeconds: 45}
+	zone, err := repository.CreateZone(ctx, zoneID, domain.ZoneInput{
+		Name: zoneName, Kind: domain.ZoneKindSchool, Color: "#e67e22", Geometry: geometry,
+		HysteresisM: &hysteresis, DwellSeconds: &dwell,
+		DeviceIDs: []string{deviceID}, Priority: &priority, AllowedArea: &allowedArea,
+		SteadyState: &steadyState, OnEnter: &onEnter, OnExit: &onExit, CooldownSeconds: &cooldown,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _, _ = repository.DeleteZone(context.Background(), zoneID) }()
+
+	assertPolicy := func(t *testing.T, item domain.Zone) {
+		t.Helper()
+		if item.Priority != priority || !item.AllowedArea || item.CooldownSeconds != cooldown {
+			t.Fatalf("zone policy: %#v", item)
+		}
+		if item.SteadyState.Mode != steadyState.Mode ||
+			item.SteadyState.LocationIntervalSeconds == nil || *item.SteadyState.LocationIntervalSeconds != steadyLocation ||
+			item.SteadyState.SyncIntervalSeconds == nil || *item.SteadyState.SyncIntervalSeconds != steadySync {
+			t.Fatalf("zone steady state: %#v", item.SteadyState)
+		}
+		if item.OnEnter != onEnter || item.OnExit != onExit {
+			t.Fatalf("zone boosts: enter=%#v exit=%#v", item.OnEnter, item.OnExit)
+		}
+	}
+	assertPolicy(t, zone)
+	loaded, err := repository.GetZone(ctx, zoneID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertPolicy(t, loaded)
+	deviceZones, err := repository.ListDeviceZones(ctx, deviceID, true)
+	if err != nil || len(deviceZones) != 1 {
+		t.Fatalf("device zones: %#v err=%v", deviceZones, err)
+	}
+	assertPolicy(t, deviceZones[0])
+	devices, err := repository.ListDevices(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundDevice := false
+	for _, device := range devices {
+		if device.ID != deviceID {
+			continue
+		}
+		foundDevice = true
+		if len(device.Zones) != 1 {
+			t.Fatalf("hydrated device zones: %#v", device.Zones)
+		}
+		assertPolicy(t, device.Zones[0])
+	}
+	if !foundDevice {
+		t.Fatal("policy device was not listed")
+	}
+	etagBefore := domain.ZonesETag(deviceZones)
+
+	inside := domain.Location{ID: "policy-inside-" + deviceID, Latitude: 51.5, Longitude: -0.12,
+		AccuracyM: 5, RecordedAt: time.Now().UTC()}
+	state, err := repository.RecordLocations(ctx, deviceID, []domain.Location{inside})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state == nil || len(state.Zones) != 1 || state.Zones[0].Priority != priority {
+		t.Fatalf("zone state priority: %#v", state)
+	}
+
+	updatedPriority, updatedAllowedArea := 35, false
+	updated, affected, err := repository.UpdateZone(ctx, zoneID, domain.ZonePatch{
+		Priority: &updatedPriority, AllowedArea: &updatedAllowedArea,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(affected) != 1 || affected[0] != deviceID {
+		t.Fatalf("affected devices: %v", affected)
+	}
+	if updated.Version <= zone.Version {
+		t.Fatalf("zone version did not increase: before=%d after=%d", zone.Version, updated.Version)
+	}
+	if updated.Priority != updatedPriority || updated.AllowedArea {
+		t.Fatalf("updated policy: %#v", updated)
+	}
+	if updated.SteadyState.Mode != steadyState.Mode ||
+		updated.SteadyState.LocationIntervalSeconds == nil || *updated.SteadyState.LocationIntervalSeconds != steadyLocation ||
+		updated.SteadyState.SyncIntervalSeconds == nil || *updated.SteadyState.SyncIntervalSeconds != steadySync ||
+		updated.OnEnter != onEnter || updated.OnExit != onExit || updated.CooldownSeconds != cooldown {
+		t.Fatalf("unrelated policy fields changed: %#v", updated)
+	}
+	deviceZones, err = repository.ListDeviceZones(ctx, deviceID, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if domain.ZonesETag(deviceZones) == etagBefore {
+		t.Fatal("zones etag did not change after priority update")
+	}
+
+	legacyID := fmt.Sprintf("legacy-zone-%d", time.Now().UnixNano())
+	legacyName := fmt.Sprintf("Legacy zone %d", time.Now().UnixNano())
+	if _, err := repository.pool.Exec(ctx, `
+		INSERT INTO zones (id, name, geom, device_geom)
+		VALUES ($1, $2,
+			ST_Multi(ST_GeomFromText('POLYGON((0 0,0 1,1 1,1 0,0 0))', 4326))::geography,
+			ST_Multi(ST_GeomFromText('POLYGON((0 0,0 1,1 1,1 0,0 0))', 4326))::geography)`,
+		legacyID, legacyName); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _, _ = repository.DeleteZone(context.Background(), legacyID) }()
+	legacy, err := repository.GetZone(ctx, legacyID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if legacy.Priority != 0 || legacy.AllowedArea || legacy.SteadyState.Mode != "inherit" ||
+		legacy.CooldownSeconds != 300 || legacy.OnEnter.Enabled || legacy.OnExit.Enabled {
+		t.Fatalf("legacy zone defaults: %#v", legacy)
+	}
+	if legacy.OnEnter.Seconds != 600 || legacy.OnEnter.LocationIntervalSeconds != 10 ||
+		legacy.OnEnter.SyncIntervalSeconds != 30 || legacy.OnExit.Seconds != 600 ||
+		legacy.OnExit.LocationIntervalSeconds != 10 || legacy.OnExit.SyncIntervalSeconds != 30 {
+		t.Fatalf("legacy zone boost defaults: enter=%#v exit=%#v", legacy.OnEnter, legacy.OnExit)
+	}
+}
+
 func TestPostgresZonesAndLocationEvaluation(t *testing.T) {
 	connectionString := os.Getenv("DATABASE_URL")
 	if connectionString == "" {
