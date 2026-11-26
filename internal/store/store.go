@@ -35,6 +35,11 @@ type Repository interface {
 	CreateSchedule(context.Context, string, string, domain.ScheduleInput) (domain.Schedule, error)
 	UpdateSchedule(context.Context, string, string, domain.ScheduleInput) (domain.Schedule, error)
 	DeleteSchedule(context.Context, string, string) error
+	GetDevicePolicy(context.Context, string) (domain.DevicePolicy, error)
+	ListDeviceZoneStates(context.Context, string) ([]domain.ZonePresence, error)
+	UpdateSafetyCap(context.Context, string, domain.SafetyCap) (domain.Device, error)
+	SetOverride(context.Context, string, domain.ManualOverride) (domain.Device, error)
+	ClearOverride(context.Context, string) (domain.Device, error)
 	ZoneEventsHistory(context.Context, string, time.Time, time.Time, int) ([]domain.ZoneEvent, error)
 	AcknowledgeZones(context.Context, string, string) error
 	ListDevices(context.Context) ([]domain.Device, error)

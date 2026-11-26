@@ -663,3 +663,168 @@ func TestPostgresScheduleRoundTrip(t *testing.T) {
 	}
 	assertConfigVersion(t, 4)
 }
+
+func TestPostgresPolicySettingsRoundTrip(t *testing.T) {
+	connectionString := os.Getenv("DATABASE_URL")
+	if connectionString == "" {
+		t.Skip("DATABASE_URL is not set")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	repository, err := Open(ctx, connectionString)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repository.Close()
+	if err := repository.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	deviceID := fmt.Sprintf("policy-device-%d", time.Now().UnixNano())
+	codeSum := sha256.Sum256([]byte("policy-enrollment-" + deviceID))
+	codeHash := hex.EncodeToString(codeSum[:])
+	if _, err := repository.CreateDevice(ctx, deviceID, "Policy test", codeHash, domain.DefaultConfig()); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = repository.DeleteDevice(context.Background(), deviceID) }()
+
+	assertConfigVersion := func(t *testing.T, want int64) {
+		t.Helper()
+		config, err := repository.GetConfig(ctx, deviceID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if config.Version != want {
+			t.Fatalf("config version = %d, want %d", config.Version, want)
+		}
+	}
+	assertConfigVersion(t, 1)
+
+	policy, err := repository.GetDevicePolicy(ctx, deviceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !policy.SafetyCap.Enabled || policy.SafetyCap.LocationIntervalSeconds != 30 ||
+		policy.SafetyCap.SyncIntervalSeconds != 60 {
+		t.Fatalf("default safety cap: %#v", policy.SafetyCap)
+	}
+	if policy.ManualOverride != nil {
+		t.Fatalf("default manual override: %#v", policy.ManualOverride)
+	}
+	if len(policy.Schedules) != 0 {
+		t.Fatalf("default schedules: %#v", policy.Schedules)
+	}
+
+	cap := domain.SafetyCap{Enabled: true, LocationIntervalSeconds: 45, SyncIntervalSeconds: 90}
+	device, err := repository.UpdateSafetyCap(ctx, deviceID, cap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if device.ID != deviceID || device.Config.Version != 2 {
+		t.Fatalf("updated device: %#v", device)
+	}
+	assertConfigVersion(t, 2)
+	policy, err = repository.GetDevicePolicy(ctx, deviceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if policy.SafetyCap != cap {
+		t.Fatalf("stored safety cap = %#v, want %#v", policy.SafetyCap, cap)
+	}
+
+	until := time.Now().UTC().Add(30 * time.Minute).Truncate(time.Microsecond)
+	override := domain.ManualOverride{
+		LocationIntervalSeconds: 15,
+		SyncIntervalSeconds:     30,
+		OverrideUntil:           until,
+		CreatedBy:               "admin",
+		Source:                  "mqtt",
+	}
+	device, err = repository.SetOverride(ctx, deviceID, override)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if device.ID != deviceID || device.Config.Version != 3 {
+		t.Fatalf("device after override: %#v", device)
+	}
+	assertConfigVersion(t, 3)
+	policy, err = repository.GetDevicePolicy(ctx, deviceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if policy.ManualOverride == nil {
+		t.Fatal("active override was not returned")
+	}
+	if policy.ManualOverride.LocationIntervalSeconds != 15 || policy.ManualOverride.SyncIntervalSeconds != 30 ||
+		!policy.ManualOverride.OverrideUntil.Equal(until) || policy.ManualOverride.CreatedBy != "admin" ||
+		policy.ManualOverride.Source != "mqtt" || policy.ManualOverride.CreatedAt.IsZero() {
+		t.Fatalf("stored override = %#v", policy.ManualOverride)
+	}
+
+	if _, err := repository.pool.Exec(ctx, `UPDATE device_overrides SET override_until = now() - interval '1 minute'
+		WHERE device_id = $1`, deviceID); err != nil {
+		t.Fatal(err)
+	}
+	policy, err = repository.GetDevicePolicy(ctx, deviceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if policy.ManualOverride != nil {
+		t.Fatalf("expired override was returned as active: %#v", policy.ManualOverride)
+	}
+
+	device, err = repository.ClearOverride(ctx, deviceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if device.ID != deviceID || device.Config.Version != 4 {
+		t.Fatalf("device after clearing override: %#v", device)
+	}
+	assertConfigVersion(t, 4)
+	policy, err = repository.GetDevicePolicy(ctx, deviceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if policy.ManualOverride != nil {
+		t.Fatalf("override still present after clear: %#v", policy.ManualOverride)
+	}
+
+	zoneID := fmt.Sprintf("policy-state-zone-%d", time.Now().UnixNano())
+	zoneName := fmt.Sprintf("Policy state zone %d", time.Now().UnixNano())
+	geometry := json.RawMessage(`{"type":"Polygon","coordinates":[[[-0.13,51.49],[-0.11,51.49],[-0.11,51.51],[-0.13,51.51],[-0.13,51.49]]]}`)
+	hysteresis, dwell := 0.0, 0
+	if _, err := repository.CreateZone(ctx, zoneID, domain.ZoneInput{
+		Name: zoneName, Kind: domain.ZoneKindSchool, Color: "#e67e22", Geometry: geometry,
+		HysteresisM: &hysteresis, DwellSeconds: &dwell, DeviceIDs: []string{deviceID},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _, _ = repository.DeleteZone(context.Background(), zoneID) }()
+
+	since := time.Now().UTC().Add(-5 * time.Minute).Truncate(time.Microsecond)
+	lastEventAt := since.Add(time.Minute)
+	if _, err := repository.pool.Exec(ctx, `
+		INSERT INTO device_zone_state (device_id, zone_id, state, since, last_event, last_event_at)
+		VALUES ($1, $2, 'inside', $3, 'enter', $4)`, deviceID, zoneID, since, lastEventAt); err != nil {
+		t.Fatal(err)
+	}
+	states, err := repository.ListDeviceZoneStates(ctx, deviceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(states) != 1 {
+		t.Fatalf("zone states = %#v", states)
+	}
+	state := states[0]
+	if state.ZoneID != zoneID || state.State != "inside" || !state.Since.Equal(since) ||
+		state.LastEvent != "enter" || state.LastEventAt == nil || !state.LastEventAt.Equal(lastEventAt) {
+		t.Fatalf("zone state = %#v", state)
+	}
+
+	if _, err := repository.GetDevicePolicy(ctx, deviceID+"-missing"); err != ErrNotFound {
+		t.Fatalf("missing device policy error = %v, want %v", err, ErrNotFound)
+	}
+	if _, err := repository.ListDeviceZoneStates(ctx, deviceID+"-missing"); err != ErrNotFound {
+		t.Fatalf("missing device zone states error = %v, want %v", err, ErrNotFound)
+	}
+}

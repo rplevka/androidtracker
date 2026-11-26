@@ -78,6 +78,10 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/admin/devices/{id}/schedules", s.adminAuth(s.createSchedule))
 	s.mux.HandleFunc("PUT /api/admin/devices/{id}/schedules/{scheduleID}", s.adminAuth(s.updateSchedule))
 	s.mux.HandleFunc("DELETE /api/admin/devices/{id}/schedules/{scheduleID}", s.adminAuth(s.deleteSchedule))
+	s.mux.HandleFunc("GET /api/admin/devices/{id}/policy", s.userAuth(s.getDevicePolicy))
+	s.mux.HandleFunc("PUT /api/admin/devices/{id}/policy/safety-cap", s.adminAuth(s.updateSafetyCap))
+	s.mux.HandleFunc("POST /api/admin/devices/{id}/override", s.adminAuth(s.setOverride))
+	s.mux.HandleFunc("DELETE /api/admin/devices/{id}/override", s.adminAuth(s.clearOverride))
 	s.mux.HandleFunc("GET /api/admin/devices/{id}/locations", s.userAuth(s.locationHistory))
 	s.mux.HandleFunc("GET /api/admin/devices/{id}/telemetry", s.userAuth(s.telemetryHistory))
 	s.mux.HandleFunc("GET /api/admin/devices/{id}/zone-events", s.userAuth(s.zoneEventsHistory))
@@ -1013,10 +1017,169 @@ func (s *Server) deleteSchedule(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 }
 
+func (s *Server) getDevicePolicy(w http.ResponseWriter, r *http.Request) {
+	policy, err := s.repo.GetDevicePolicy(r.Context(), r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "device not found")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not load device policy")
+		return
+	}
+	zoneStates, err := s.repo.ListDeviceZoneStates(r.Context(), r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "device not found")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not load device policy")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"schedules":       policy.Schedules,
+		"safety_cap":      policy.SafetyCap,
+		"manual_override": policy.ManualOverride,
+		"zone_states":     zoneStates,
+	})
+}
+
+func (s *Server) updateSafetyCap(w http.ResponseWriter, r *http.Request) {
+	var safetyCap domain.SafetyCap
+	if !decodeJSON(w, r, &safetyCap) {
+		return
+	}
+	if err := validateSafetyCapInput(safetyCap); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	device, err := s.repo.UpdateSafetyCap(r.Context(), r.PathValue("id"), safetyCap)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "device not found")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not update safety cap")
+		return
+	}
+	if s.mqtt != nil {
+		s.mqtt.PublishConfig(device)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"device": device, "safety_cap": safetyCap})
+}
+
+type overrideRequest struct {
+	LocationIntervalSeconds int        `json:"location_interval_seconds"`
+	SyncIntervalSeconds     int        `json:"sync_interval_seconds"`
+	TTLSeconds              *int       `json:"ttl_seconds"`
+	OverrideUntil           *time.Time `json:"override_until"`
+	Source                  string     `json:"source"`
+}
+
+func (s *Server) setOverride(w http.ResponseWriter, r *http.Request) {
+	var request overrideRequest
+	if !decodeJSON(w, r, &request) {
+		return
+	}
+	override, err := normalizeOverride(request, principalFromContext(r).Username)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	device, err := s.repo.SetOverride(r.Context(), r.PathValue("id"), override)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "device not found")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not set override")
+		return
+	}
+	if s.mqtt != nil {
+		s.mqtt.PublishConfig(device)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"device": device, "manual_override": override})
+}
+
+func (s *Server) clearOverride(w http.ResponseWriter, r *http.Request) {
+	device, err := s.repo.ClearOverride(r.Context(), r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "device not found")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not clear override")
+		return
+	}
+	if s.mqtt != nil {
+		s.mqtt.PublishConfig(device)
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
 const (
 	scheduleMaxIntervalSeconds = 86400
 	scheduleMaxPriority        = 1000
+	overrideDefaultTTLSeconds  = 30 * 60
+	overrideMinTTLSeconds      = 60
+	overrideMaxTTLSeconds      = 4 * 60 * 60
+	overrideMaxIntervalSeconds = 86400
 )
+
+func validateSafetyCapInput(safetyCap domain.SafetyCap) error {
+	if safetyCap.Enabled && (safetyCap.LocationIntervalSeconds < 1 ||
+		safetyCap.LocationIntervalSeconds > scheduleMaxIntervalSeconds ||
+		safetyCap.SyncIntervalSeconds < 1 || safetyCap.SyncIntervalSeconds > scheduleMaxIntervalSeconds) {
+		return errors.New("safety cap intervals must be between 1 and 86400 seconds when enabled")
+	}
+	return nil
+}
+
+func normalizeOverride(request overrideRequest, createdBy string) (domain.ManualOverride, error) {
+	if request.LocationIntervalSeconds < 1 || request.LocationIntervalSeconds > overrideMaxIntervalSeconds ||
+		request.SyncIntervalSeconds < 1 || request.SyncIntervalSeconds > overrideMaxIntervalSeconds {
+		return domain.ManualOverride{}, errors.New("override intervals must be between 1 and 86400 seconds")
+	}
+	if request.TTLSeconds != nil && (*request.TTLSeconds < overrideMinTTLSeconds ||
+		*request.TTLSeconds > overrideMaxTTLSeconds) {
+		return domain.ManualOverride{}, errors.New("ttl_seconds must be between 60 and 14400")
+	}
+	now := time.Now().UTC()
+	var until time.Time
+	switch {
+	case request.OverrideUntil != nil:
+		until = *request.OverrideUntil
+		if request.TTLSeconds != nil {
+			ttlUntil := now.Add(time.Duration(*request.TTLSeconds) * time.Second)
+			conflict := until.Sub(ttlUntil)
+			if conflict < -time.Minute || conflict > time.Minute {
+				return domain.ManualOverride{}, errors.New("ttl_seconds conflicts with override_until")
+			}
+		}
+	case request.TTLSeconds != nil:
+		until = now.Add(time.Duration(*request.TTLSeconds) * time.Second)
+	default:
+		until = now.Add(overrideDefaultTTLSeconds * time.Second)
+	}
+	if !until.After(now) {
+		return domain.ManualOverride{}, errors.New("override_until must be in the future")
+	}
+	if until.After(now.Add(overrideMaxTTLSeconds * time.Second)) {
+		return domain.ManualOverride{}, errors.New("override_until must be at most 4 hours ahead")
+	}
+	source := strings.TrimSpace(request.Source)
+	if source == "" {
+		source = "web"
+	}
+	return domain.ManualOverride{
+		LocationIntervalSeconds: request.LocationIntervalSeconds,
+		SyncIntervalSeconds:     request.SyncIntervalSeconds,
+		OverrideUntil:           until,
+		CreatedAt:               now,
+		CreatedBy:               createdBy,
+		Source:                  source,
+	}, nil
+}
 
 func normalizeScheduleInput(input *domain.ScheduleInput) error {
 	input.Name = strings.TrimSpace(input.Name)

@@ -1164,6 +1164,181 @@ func (p *Postgres) DeleteSchedule(ctx context.Context, deviceID, scheduleID stri
 	return tx.Commit(ctx)
 }
 
+func (p *Postgres) GetDevicePolicy(ctx context.Context, deviceID string) (domain.DevicePolicy, error) {
+	var policy domain.DevicePolicy
+	err := p.pool.QueryRow(ctx, `SELECT safety_cap_enabled, safety_cap_location_interval_seconds,
+		safety_cap_sync_interval_seconds FROM devices WHERE id = $1`, deviceID).
+		Scan(&policy.SafetyCap.Enabled, &policy.SafetyCap.LocationIntervalSeconds,
+			&policy.SafetyCap.SyncIntervalSeconds)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.DevicePolicy{}, ErrNotFound
+	}
+	if err != nil {
+		return domain.DevicePolicy{}, err
+	}
+	schedules, err := p.ListSchedules(ctx, deviceID)
+	if err != nil {
+		return domain.DevicePolicy{}, err
+	}
+	override, err := p.activeOverride(ctx, deviceID)
+	if err != nil {
+		return domain.DevicePolicy{}, err
+	}
+	policy.Schedules = schedules
+	policy.ManualOverride = override
+	return policy, nil
+}
+
+func (p *Postgres) activeOverride(ctx context.Context, deviceID string) (*domain.ManualOverride, error) {
+	var override domain.ManualOverride
+	err := p.pool.QueryRow(ctx, `SELECT location_interval_seconds, sync_interval_seconds,
+		override_until, created_at, created_by, source
+		FROM device_overrides WHERE device_id = $1 AND override_until > now()`, deviceID).
+		Scan(&override.LocationIntervalSeconds, &override.SyncIntervalSeconds,
+			&override.OverrideUntil, &override.CreatedAt, &override.CreatedBy, &override.Source)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &override, nil
+}
+
+func (p *Postgres) ListDeviceZoneStates(ctx context.Context, deviceID string) ([]domain.ZonePresence, error) {
+	var exists bool
+	if err := p.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM devices WHERE id = $1)`, deviceID).Scan(&exists); err != nil {
+		return nil, err
+	}
+	if !exists {
+		return nil, ErrNotFound
+	}
+	rows, err := p.pool.Query(ctx, `SELECT zone_id, state, since, COALESCE(last_event, ''), last_event_at
+		FROM device_zone_state WHERE device_id = $1 ORDER BY zone_id`, deviceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	states := make([]domain.ZonePresence, 0)
+	for rows.Next() {
+		var state domain.ZonePresence
+		if err := rows.Scan(&state.ZoneID, &state.State, &state.Since, &state.LastEvent, &state.LastEventAt); err != nil {
+			return nil, err
+		}
+		states = append(states, state)
+	}
+	return states, rows.Err()
+}
+
+func (p *Postgres) UpdateSafetyCap(ctx context.Context, deviceID string, safetyCap domain.SafetyCap) (domain.Device, error) {
+	if err := validateSafetyCap(safetyCap); err != nil {
+		return domain.Device{}, err
+	}
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return domain.Device{}, err
+	}
+	defer tx.Rollback(ctx)
+	result, err := tx.Exec(ctx, `UPDATE devices SET safety_cap_enabled = $2,
+		safety_cap_location_interval_seconds = $3, safety_cap_sync_interval_seconds = $4,
+		config_version = config_version + 1, updated_at = now() WHERE id = $1`,
+		deviceID, safetyCap.Enabled, safetyCap.LocationIntervalSeconds, safetyCap.SyncIntervalSeconds)
+	if err != nil {
+		return domain.Device{}, err
+	}
+	if result.RowsAffected() == 0 {
+		return domain.Device{}, ErrNotFound
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return domain.Device{}, err
+	}
+	return p.deviceByID(ctx, deviceID)
+}
+
+func (p *Postgres) SetOverride(ctx context.Context, deviceID string, override domain.ManualOverride) (domain.Device, error) {
+	if override.LocationIntervalSeconds < 1 || override.LocationIntervalSeconds > 86400 ||
+		override.SyncIntervalSeconds < 1 || override.SyncIntervalSeconds > 86400 {
+		return domain.Device{}, errors.New("override intervals must be between 1 and 86400 seconds")
+	}
+	if override.Source == "" {
+		override.Source = "web"
+	}
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return domain.Device{}, err
+	}
+	defer tx.Rollback(ctx)
+	if err := incrementDeviceConfigVersion(ctx, tx, deviceID); err != nil {
+		return domain.Device{}, err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO device_overrides
+		(device_id, location_interval_seconds, sync_interval_seconds, override_until, created_by, source)
+		VALUES ($1, $2, $3, $4, $5, $6)
+		ON CONFLICT (device_id) DO UPDATE SET
+			location_interval_seconds = EXCLUDED.location_interval_seconds,
+			sync_interval_seconds = EXCLUDED.sync_interval_seconds,
+			override_until = EXCLUDED.override_until, created_at = now(),
+			created_by = EXCLUDED.created_by, source = EXCLUDED.source`,
+		deviceID, override.LocationIntervalSeconds, override.SyncIntervalSeconds,
+		override.OverrideUntil, override.CreatedBy, override.Source); err != nil {
+		return domain.Device{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return domain.Device{}, err
+	}
+	return p.deviceByID(ctx, deviceID)
+}
+
+func (p *Postgres) ClearOverride(ctx context.Context, deviceID string) (domain.Device, error) {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return domain.Device{}, err
+	}
+	defer tx.Rollback(ctx)
+	if err := incrementDeviceConfigVersion(ctx, tx, deviceID); err != nil {
+		return domain.Device{}, err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM device_overrides WHERE device_id = $1`, deviceID); err != nil {
+		return domain.Device{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return domain.Device{}, err
+	}
+	return p.deviceByID(ctx, deviceID)
+}
+
+func validateSafetyCap(safetyCap domain.SafetyCap) error {
+	if safetyCap.Enabled && (safetyCap.LocationIntervalSeconds < 1 || safetyCap.LocationIntervalSeconds > 86400 ||
+		safetyCap.SyncIntervalSeconds < 1 || safetyCap.SyncIntervalSeconds > 86400) {
+		return errors.New("safety cap intervals must be between 1 and 86400 seconds when enabled")
+	}
+	return nil
+}
+
+func (p *Postgres) deviceByID(ctx context.Context, deviceID string) (domain.Device, error) {
+	var d domain.Device
+	err := p.pool.QueryRow(ctx, `SELECT id, name, activated_at IS NOT NULL AND revoked_at IS NULL,
+		revoked_at IS NOT NULL, created_at, last_seen, enabled, location_interval_seconds,
+		sync_interval_seconds, sleep_duration_seconds, gps_timeout_seconds, min_distance_meters, config_version
+		FROM devices WHERE id = $1`, deviceID).
+		Scan(&d.ID, &d.Name, &d.Activated, &d.Revoked, &d.CreatedAt, &d.LastSeen, &d.Config.Enabled,
+			&d.Config.LocationIntervalSeconds, &d.Config.SyncIntervalSeconds, &d.Config.SleepDurationSeconds,
+			&d.Config.GPSTimeoutSeconds, &d.Config.MinDistanceMeters, &d.Config.Version)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.Device{}, ErrNotFound
+	}
+	if err != nil {
+		return domain.Device{}, err
+	}
+	zones, err := p.ListDeviceZones(ctx, d.ID, false)
+	if err != nil {
+		return domain.Device{}, err
+	}
+	d.Zones = zones
+	d.ZonesETag = domain.ZonesETag(zones)
+	return d, nil
+}
+
 func incrementDeviceConfigVersion(ctx context.Context, tx pgx.Tx, deviceID string) error {
 	result, err := tx.Exec(ctx, `UPDATE devices SET config_version = config_version + 1,
 		updated_at = now() WHERE id = $1`, deviceID)

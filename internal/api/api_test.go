@@ -35,6 +35,9 @@ type fakeRepository struct {
 	zoneState        *domain.ZoneState
 	deletedZoneID    string
 	schedules        []domain.Schedule
+	safetyCap        domain.SafetyCap
+	manualOverride   *domain.ManualOverride
+	zonePresences    []domain.ZonePresence
 }
 
 func (f *fakeRepository) Ping(context.Context) error { return nil }
@@ -225,6 +228,41 @@ func (f *fakeRepository) DeleteSchedule(_ context.Context, deviceID, scheduleID 
 		return nil
 	}
 	return store.ErrNotFound
+}
+func (f *fakeRepository) GetDevicePolicy(context.Context, string) (domain.DevicePolicy, error) {
+	schedules := make([]domain.Schedule, len(f.schedules))
+	copy(schedules, f.schedules)
+	safetyCap := f.safetyCap
+	if safetyCap == (domain.SafetyCap{}) {
+		safetyCap = domain.DefaultSafetyCap()
+	}
+	var override *domain.ManualOverride
+	if f.manualOverride != nil && f.manualOverride.ActiveAt(time.Now().UTC()) {
+		value := *f.manualOverride
+		override = &value
+	}
+	return domain.DevicePolicy{Schedules: schedules, SafetyCap: safetyCap, ManualOverride: override}, nil
+}
+func (f *fakeRepository) ListDeviceZoneStates(context.Context, string) ([]domain.ZonePresence, error) {
+	states := make([]domain.ZonePresence, len(f.zonePresences))
+	copy(states, f.zonePresences)
+	return states, nil
+}
+func (f *fakeRepository) UpdateSafetyCap(_ context.Context, deviceID string, safetyCap domain.SafetyCap) (domain.Device, error) {
+	f.safetyCap = safetyCap
+	f.config.Version++
+	return domain.Device{ID: deviceID, Config: f.config}, nil
+}
+func (f *fakeRepository) SetOverride(_ context.Context, deviceID string, override domain.ManualOverride) (domain.Device, error) {
+	value := override
+	f.manualOverride = &value
+	f.config.Version++
+	return domain.Device{ID: deviceID, Config: f.config}, nil
+}
+func (f *fakeRepository) ClearOverride(_ context.Context, deviceID string) (domain.Device, error) {
+	f.manualOverride = nil
+	f.config.Version++
+	return domain.Device{ID: deviceID, Config: f.config}, nil
 }
 func (f *fakeRepository) ListDeviceZones(context.Context, string, bool) ([]domain.Zone, error) {
 	return f.zones, nil
@@ -913,6 +951,185 @@ func TestAdminCanCRUDSchedules(t *testing.T) {
 	}
 	if len(repo.schedules) != 0 {
 		t.Fatalf("invalid schedules were stored: %#v", repo.schedules)
+	}
+}
+
+func TestAdminCanSetSafetyCapAndOverride(t *testing.T) {
+	repo := &fakeRepository{config: domain.DefaultConfig()}
+	publisher := &fakeMQTT{}
+	server := New(repo, "admin-secret", publisher)
+
+	request := httptest.NewRequest(http.MethodPut, "/api/admin/devices/device-1/policy/safety-cap",
+		strings.NewReader(`{"enabled":true,"location_interval_seconds":45,"sync_interval_seconds":90}`))
+	request.Header.Set("Authorization", "Bearer admin-secret")
+	recorder := httptest.NewRecorder()
+	server.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("set safety cap status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	var capResponse struct {
+		SafetyCap domain.SafetyCap `json:"safety_cap"`
+		Device    domain.Device    `json:"device"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &capResponse); err != nil {
+		t.Fatal(err)
+	}
+	if capResponse.SafetyCap != (domain.SafetyCap{Enabled: true, LocationIntervalSeconds: 45, SyncIntervalSeconds: 90}) {
+		t.Fatalf("safety cap response = %#v", capResponse.SafetyCap)
+	}
+	if repo.safetyCap != capResponse.SafetyCap || repo.config.Version != 2 || capResponse.Device.Config.Version != 2 {
+		t.Fatalf("stored safety cap = %#v, version = %d", repo.safetyCap, repo.config.Version)
+	}
+
+	before := time.Now().UTC()
+	request = httptest.NewRequest(http.MethodPost, "/api/admin/devices/device-1/override",
+		strings.NewReader(`{"location_interval_seconds":15,"sync_interval_seconds":30,"ttl_seconds":1800}`))
+	request.Header.Set("Authorization", "Bearer admin-secret")
+	recorder = httptest.NewRecorder()
+	server.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("set override status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	var overrideResponse struct {
+		ManualOverride domain.ManualOverride `json:"manual_override"`
+		Device         domain.Device         `json:"device"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &overrideResponse); err != nil {
+		t.Fatal(err)
+	}
+	override := overrideResponse.ManualOverride
+	expectedUntil := before.Add(30 * time.Minute)
+	if override.LocationIntervalSeconds != 15 || override.SyncIntervalSeconds != 30 ||
+		override.OverrideUntil.Before(expectedUntil.Add(-time.Minute)) ||
+		override.OverrideUntil.After(expectedUntil.Add(time.Minute)) {
+		t.Fatalf("override response = %#v", override)
+	}
+	if override.CreatedBy != "admin" || override.Source != "web" || override.CreatedAt.IsZero() {
+		t.Fatalf("override metadata = %#v", override)
+	}
+	if repo.manualOverride == nil || repo.manualOverride.OverrideUntil != override.OverrideUntil ||
+		repo.config.Version != 3 || overrideResponse.Device.Config.Version != 3 {
+		t.Fatalf("stored override = %#v, version = %d", repo.manualOverride, repo.config.Version)
+	}
+	if len(publisher.configs) != 2 {
+		t.Fatalf("published configs = %v, want safety cap and override", publisher.configs)
+	}
+
+	version := repo.config.Version
+	for _, test := range []struct {
+		name string
+		body string
+	}{
+		{"ttl above range", `{"location_interval_seconds":15,"sync_interval_seconds":30,"ttl_seconds":20000}`},
+		{"ttl below range", `{"location_interval_seconds":15,"sync_interval_seconds":30,"ttl_seconds":59}`},
+		{"past override_until", `{"location_interval_seconds":15,"sync_interval_seconds":30,"override_until":"` + time.Now().UTC().Add(-time.Hour).Format(time.RFC3339) + `"}`},
+		{"conflicting ttl and override_until", `{"location_interval_seconds":15,"sync_interval_seconds":30,"ttl_seconds":1800,"override_until":"` + time.Now().UTC().Add(90*time.Minute).Format(time.RFC3339) + `"}`},
+		{"location interval below range", `{"location_interval_seconds":0,"sync_interval_seconds":30,"ttl_seconds":1800}`},
+		{"sync interval above range", `{"location_interval_seconds":15,"sync_interval_seconds":86401,"ttl_seconds":1800}`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			request := httptest.NewRequest(http.MethodPost, "/api/admin/devices/device-1/override", strings.NewReader(test.body))
+			request.Header.Set("Authorization", "Bearer admin-secret")
+			recorder := httptest.NewRecorder()
+			server.ServeHTTP(recorder, request)
+			if recorder.Code != http.StatusBadRequest {
+				t.Fatalf("status = %d, want %d, body = %s", recorder.Code, http.StatusBadRequest, recorder.Body.String())
+			}
+		})
+	}
+	if repo.config.Version != version || repo.manualOverride == nil {
+		t.Fatalf("rejected overrides changed state: version=%d override=%#v", repo.config.Version, repo.manualOverride)
+	}
+
+	request = httptest.NewRequest(http.MethodDelete, "/api/admin/devices/device-1/override", nil)
+	request.Header.Set("Authorization", "Bearer admin-secret")
+	recorder = httptest.NewRecorder()
+	server.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("clear override status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	if repo.manualOverride != nil || repo.config.Version != 4 || len(publisher.configs) != 3 {
+		t.Fatalf("override was not cleared: override=%#v version=%d published=%v",
+			repo.manualOverride, repo.config.Version, publisher.configs)
+	}
+
+	request = httptest.NewRequest(http.MethodPut, "/api/admin/devices/device-1/policy/safety-cap",
+		strings.NewReader(`{"enabled":true,"location_interval_seconds":0,"sync_interval_seconds":90}`))
+	request.Header.Set("Authorization", "Bearer admin-secret")
+	recorder = httptest.NewRecorder()
+	server.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusBadRequest {
+		t.Fatalf("invalid safety cap status = %d, want %d", recorder.Code, http.StatusBadRequest)
+	}
+	if repo.config.Version != 4 || repo.safetyCap != capResponse.SafetyCap {
+		t.Fatalf("invalid safety cap changed state: %#v version=%d", repo.safetyCap, repo.config.Version)
+	}
+}
+
+func TestAdminCanReadDevicePolicy(t *testing.T) {
+	since := time.Now().UTC().Add(-10 * time.Minute).Truncate(time.Microsecond)
+	lastEventAt := since.Add(time.Minute)
+	overrideUntil := time.Now().UTC().Add(30 * time.Minute).Truncate(time.Microsecond)
+	repo := &fakeRepository{
+		config: domain.DefaultConfig(),
+		schedules: []domain.Schedule{{
+			ID: "schedule-1", Name: "School pickup", Enabled: true, Days: []int{1, 2, 3, 4, 5},
+			Start: "14:45", End: "15:30", Priority: 10,
+			LocationIntervalSeconds: 10, SyncIntervalSeconds: 30, Version: 1,
+			CreatedAt: since, UpdatedAt: since,
+		}},
+		safetyCap: domain.SafetyCap{Enabled: true, LocationIntervalSeconds: 45, SyncIntervalSeconds: 90},
+		manualOverride: &domain.ManualOverride{
+			LocationIntervalSeconds: 15, SyncIntervalSeconds: 30, OverrideUntil: overrideUntil,
+			CreatedAt: since, CreatedBy: "admin", Source: "web",
+		},
+		zonePresences: []domain.ZonePresence{{
+			ZoneID: "zone-1", State: "inside", Since: since, LastEvent: "enter", LastEventAt: &lastEventAt,
+		}},
+	}
+	server := New(repo, "admin-secret")
+
+	request := httptest.NewRequest(http.MethodGet, "/api/admin/devices/device-1/policy", nil)
+	request.Header.Set("Authorization", "Bearer admin-secret")
+	recorder := httptest.NewRecorder()
+	server.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	var response struct {
+		Schedules      []domain.Schedule      `json:"schedules"`
+		SafetyCap      domain.SafetyCap       `json:"safety_cap"`
+		ManualOverride *domain.ManualOverride `json:"manual_override"`
+		ZoneStates     []domain.ZonePresence  `json:"zone_states"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	if len(response.Schedules) != 1 || response.Schedules[0].ID != "schedule-1" ||
+		response.Schedules[0].Start != "14:45" || response.Schedules[0].End != "15:30" {
+		t.Fatalf("schedules = %#v", response.Schedules)
+	}
+	if response.SafetyCap != repo.safetyCap {
+		t.Fatalf("safety cap = %#v", response.SafetyCap)
+	}
+	if response.ManualOverride == nil || response.ManualOverride.LocationIntervalSeconds != 15 ||
+		response.ManualOverride.SyncIntervalSeconds != 30 ||
+		!response.ManualOverride.OverrideUntil.Equal(overrideUntil) {
+		t.Fatalf("manual override = %#v", response.ManualOverride)
+	}
+	if len(response.ZoneStates) != 1 || response.ZoneStates[0].ZoneID != "zone-1" ||
+		response.ZoneStates[0].State != "inside" || !response.ZoneStates[0].Since.Equal(since) ||
+		response.ZoneStates[0].LastEvent != "enter" ||
+		response.ZoneStates[0].LastEventAt == nil || !response.ZoneStates[0].LastEventAt.Equal(lastEventAt) {
+		t.Fatalf("zone states = %#v", response.ZoneStates)
+	}
+
+	request = httptest.NewRequest(http.MethodGet, "/api/admin/devices/device-1/policy", nil)
+	request.Header.Set("Authorization", "Bearer "+loginRequest(t, server, `{"admin_key":"admin-secret"}`).Token)
+	recorder = httptest.NewRecorder()
+	server.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("session policy status = %d, body = %s", recorder.Code, recorder.Body.String())
 	}
 }
 
