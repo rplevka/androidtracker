@@ -39,7 +39,8 @@ returns locations with timestamps, accuracy, speed, source, and battery.
 
 - Draw the route as a series of polylines with an accent color ramp from older
   to newer, so direction is visible without arrows.
-- Mark the first and last fixes with A/B markers.
+- Mark the first and last fixes with A/B markers. When they are within 25 m,
+  draw one combined A/B marker whose popup lists both times.
 - Add sampled circle markers for intermediate fixes, capped at 200 markers, so
   large histories stay responsive.
 - Clicking a marker opens a popup with local time, accuracy, speed, source, and

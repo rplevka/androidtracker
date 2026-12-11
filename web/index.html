@@ -247,7 +247,6 @@
     .history-fields label { flex: 0 1 13rem; }
     .history-fields input { width: 100%; }
     .history-status { min-height: 1.2em; margin: 0; font-size: .8rem; }
-    .history-status:empty { display: none; }
     .trail-endpoint { background: transparent; border: 0; }
     .trail-endpoint span {
       display: grid;
@@ -560,16 +559,16 @@
             <div class="history-head">
               <div>
                 <h2 id="history-title">Breadcrumb trail</h2>
-                <p id="history-summary" class="history-summary muted"></p>
+                <p id="history-summary" class="history-summary muted" aria-live="polite"></p>
               </div>
               <button id="close-history" class="btn-ghost" type="button">Close</button>
             </div>
             <div id="history-presets" class="history-presets" role="group" aria-label="History range presets">
-              <button class="history-preset" type="button" data-hours="1">1 h</button>
-              <button class="history-preset" type="button" data-hours="6">6 h</button>
-              <button class="history-preset" type="button" data-hours="24">24 h</button>
-              <button class="history-preset" type="button" data-hours="168">7 days</button>
-              <button class="history-preset" type="button" data-custom="true">Custom</button>
+              <button class="history-preset" type="button" data-hours="1" aria-pressed="false">1 h</button>
+              <button class="history-preset" type="button" data-hours="6" aria-pressed="false">6 h</button>
+              <button class="history-preset" type="button" data-hours="24" aria-pressed="false">24 h</button>
+              <button class="history-preset" type="button" data-hours="168" aria-pressed="false">7 days</button>
+              <button class="history-preset" type="button" data-custom="true" aria-pressed="false">Custom</button>
             </div>
             <div class="history-fields">
               <label>From <input id="history-from" type="datetime-local"></label>
@@ -1522,16 +1521,21 @@
     function setHistoryPreset(hours) {
       const end = new Date();
       const from = new Date(end.getTime() - Number(hours) * 60 * 60 * 1000);
+      const to = new Date(Math.ceil(end.getTime() / 60000) * 60000);
       historyFromInput.value = localDateTimeValue(from);
-      historyToInput.value = localDateTimeValue(end);
+      historyToInput.value = localDateTimeValue(to);
       document.querySelectorAll('.history-preset').forEach(button => {
-        button.classList.toggle('on', button.dataset.hours === String(hours));
+        const active = button.dataset.hours === String(hours);
+        button.classList.toggle('on', active);
+        button.setAttribute('aria-pressed', String(active));
       });
     }
 
     function markCustomHistoryPreset() {
       document.querySelectorAll('.history-preset').forEach(button => {
-        button.classList.toggle('on', button.dataset.custom === 'true');
+        const active = button.dataset.custom === 'true';
+        button.classList.toggle('on', active);
+        button.setAttribute('aria-pressed', String(active));
       });
     }
 
@@ -1592,8 +1596,9 @@
 
     function showHistory(device) {
       ensureMap();
+      if (!historyDevice) historyView = { center: map.getCenter(), zoom: map.getZoom() };
       historyDevice = device;
-      historyView = { center: map.getCenter(), zoom: map.getZoom() };
+      clearHistoryLayers();
       document.querySelector('#history-title').textContent = `Breadcrumb trail — ${device.name}`;
       historySummary.textContent = '';
       setHistoryStatus('');
@@ -1711,7 +1716,7 @@
       const restoreView = historyView;
       historyView = null;
       refresh().finally(() => {
-        if (map && restoreView) map.setView(restoreView.center, restoreView.zoom);
+        if (!historyDevice && map && restoreView) map.setView(restoreView.center, restoreView.zoom);
       });
     }
 

@@ -57,7 +57,7 @@
 - [ ] Show point count, distance, and local time span.
 - [ ] Remove live markers when history opens; guard the 60-second `refresh()` from adding them while history is active.
 - [ ] Close removes trail layers, restores the previous map view, and calls `refresh()` to restore live markers.
-- [ ] Verify empty and invalid ranges leave no stale trail.
+- [ ] Verify an empty range clears the trail and an invalid range keeps the current trail and shows an error.
 
 ### Task 3: Verification and ship
 
