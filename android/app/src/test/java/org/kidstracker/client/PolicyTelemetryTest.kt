@@ -40,11 +40,21 @@ class PolicyTelemetryTest {
     }
 
     @Test
+    fun omitsAllowedAreaStateWhenTheBackendDoesNotAdvertiseIt() {
+        val json = DeviceTelemetry.policyJson(
+            policy(allowedAreaState = AllowedAreaState.UNKNOWN),
+            listOf("zones_v2"),
+        )
+        requireNotNull(json)
+        assertFalse(json.has("allowed_area_state"))
+    }
+
+    @Test
     fun serializesTheEffectivePolicy() {
         val next = Instant.parse("2026-11-26T14:30:00Z")
         val json = DeviceTelemetry.policyJson(
             policy(nextChangeAt = next, nextChangeReason = "schedule_end", safetyCapApplied = true),
-            listOf("schedules", "manual_override"),
+            listOf("schedules", "manual_override", "allowed_area_state"),
         )
         requireNotNull(json)
         assertEquals("schedule", json.getString("effective_policy_source"))
@@ -57,14 +67,14 @@ class PolicyTelemetryTest {
         assertTrue(json.getBoolean("safety_cap_applied"))
         assertEquals(next.toString(), json.getString("next_policy_change_at"))
         assertEquals("schedule_end", json.getString("next_policy_change_reason"))
-        assertEquals(2, json.getJSONArray("policy_capabilities").length())
+        assertEquals(3, json.getJSONArray("policy_capabilities").length())
     }
 
     @Test
     fun serializesUnknownAllowedAreaState() {
         val json = DeviceTelemetry.policyJson(
             policy(allowedAreaState = AllowedAreaState.UNKNOWN),
-            listOf("zones_v2"),
+            listOf("zones_v2", "allowed_area_state"),
         )
         requireNotNull(json)
         assertEquals("unknown", json.getString("allowed_area_state"))

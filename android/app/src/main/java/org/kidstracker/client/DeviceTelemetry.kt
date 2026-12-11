@@ -106,7 +106,9 @@ object DeviceTelemetry {
             policy.activeScheduleId?.let { put("active_schedule_id", it) }
             policy.activeZoneId?.let { put("active_zone_id", it) }
             put("inside_allowed_area", policy.insideAllowedArea)
-            put("allowed_area_state", policy.allowedAreaState.wire)
+            if (capabilities.contains("allowed_area_state")) {
+                put("allowed_area_state", policy.allowedAreaState.wire)
+            }
             put("safety_cap_applied", policy.safetyCapApplied)
             policy.overrideUntil?.let { put("manual_override_until", it.toString()) }
             policy.nextChangeAt?.let { put("next_policy_change_at", it.toString()) }

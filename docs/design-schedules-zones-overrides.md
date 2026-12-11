@@ -362,7 +362,7 @@ Keep base config and zones separate. `GET /v1/config` returns the base config pl
     "sync_interval_seconds": 60
   },
   "manual_override": null,
-  "policy_capabilities": ["schedules", "zones_v2", "manual_override"]
+  "policy_capabilities": ["schedules", "zones_v2", "manual_override", "allowed_area_state"]
 }
 ```
 
@@ -444,11 +444,11 @@ Add to each telemetry record:
   "manual_override_until": null,
   "next_policy_change_at": "2026-11-26T14:30:00Z",
   "next_policy_change_reason": "schedule_end",
-  "policy_capabilities": ["schedules", "zones_v2", "manual_override"]
+  "policy_capabilities": ["schedules", "zones_v2", "manual_override", "allowed_area_state"]
 }
 ```
 
-- `allowed_area_state` is one of `inside`, `outside`, `unknown`, or `inactive`. It distinguishes a confirmed outside state from an unconfirmed geofence state; the safety cap still treats `unknown` as outside.
+- `allowed_area_state` is one of `inside`, `outside`, `unknown`, or `inactive`. It distinguishes a confirmed outside state from an unconfirmed geofence state; the safety cap still treats `unknown` as outside. The phone sends it only when `allowed_area_state` is advertised in `policy_capabilities`.
 - The phone is the source of truth. The web UI displays these values rather than re-resolving policy server-side.
 - If an older app does not report them, the UI falls back to base config and shows “policy details unavailable — update the app”.
 - No additional location data is collected.

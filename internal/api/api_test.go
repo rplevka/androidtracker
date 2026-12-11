@@ -985,11 +985,11 @@ func TestConfigEndpointIncludesPolicyAndHashedETag(t *testing.T) {
 		!full.ManualOverride.OverrideUntil.Equal(override.OverrideUntil) {
 		t.Fatalf("manual override = %#v", full.ManualOverride)
 	}
-	capabilities := []string{"schedules", "zones_v2", "manual_override"}
+	capabilities := []string{"schedules", "zones_v2", "manual_override", "allowed_area_state"}
 	if !slices.Equal(full.PolicyCapabilities, capabilities) {
 		t.Fatalf("policy capabilities = %#v, want %#v", full.PolicyCapabilities, capabilities)
 	}
-	if !strings.Contains(string(body), `"policy_capabilities":["schedules","zones_v2","manual_override"]`) {
+	if !strings.Contains(string(body), `"policy_capabilities":["schedules","zones_v2","manual_override","allowed_area_state"]`) {
 		t.Fatalf("policy_capabilities was not encoded as a non-null array: %s", body)
 	}
 

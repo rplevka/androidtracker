@@ -267,7 +267,7 @@ func (s *Server) getConfig(w http.ResponseWriter, r *http.Request) {
 		Schedules:          device.Schedules,
 		SafetyCap:          device.SafetyCap,
 		ManualOverride:     override,
-		PolicyCapabilities: []string{"schedules", "zones_v2", "manual_override"},
+		PolicyCapabilities: []string{"schedules", "zones_v2", "manual_override", "allowed_area_state"},
 	}
 	configTag := configETag(deviceConfig)
 	zonesTag := domain.ZonesETag(device.Zones)
