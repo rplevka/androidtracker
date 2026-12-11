@@ -234,9 +234,34 @@
     .card { border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow); padding: 1rem; }
     .toolbar { display: flex; align-items: center; gap: .65rem; flex-wrap: wrap; }
     #message { min-height: 1.4em; margin: .25rem 0 .75rem; }
-    #history-controls { margin: 0 0 1rem; }
+    #history-controls { margin: 0 0 1rem; scroll-margin-top: 5.5rem; }
+    .history-panel { display: grid; gap: .8rem; }
+    .history-head { display: flex; align-items: flex-start; gap: 1rem; }
+    .history-head h2 { margin: 0 0 .15rem; }
+    .history-summary { min-height: 1.2em; margin: 0; font-size: .82rem; }
+    .history-head #close-history { margin-left: auto; flex: 0 0 auto; }
+    .history-presets { display: flex; gap: .4rem; flex-wrap: wrap; }
+    .history-preset { padding: .35rem .65rem; border-radius: 999px; background: var(--panel-soft); font-size: .78rem; }
+    .history-preset.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-strong); font-weight: 700; }
     .history-fields { display: flex; align-items: end; gap: .75rem; flex-wrap: wrap; }
-    #history-days { width: min(24rem, 80vw); }
+    .history-fields label { flex: 0 1 13rem; }
+    .history-fields input { width: 100%; }
+    .history-status { min-height: 1.2em; margin: 0; font-size: .8rem; }
+    .history-status:empty { display: none; }
+    .trail-endpoint { background: transparent; border: 0; }
+    .trail-endpoint span {
+      display: grid;
+      place-items: center;
+      width: 28px;
+      height: 28px;
+      border: 2px solid #fff;
+      border-radius: 50%;
+      color: #fff;
+      font-size: .8rem;
+      font-weight: 800;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, .35);
+    }
+    .trail-endpoint.combined span { width: auto; min-width: 34px; border-radius: 999px; padding: 0 .4rem; }
     #map, #zones-map {
       position: relative;
       z-index: 0;
@@ -347,6 +372,9 @@
       .login-footer span:first-child { display: none; }
       .device-controls input[type=number] { width: 100%; }
       .device-controls label { flex: 1 1 8rem; }
+      .history-head { flex-wrap: wrap; }
+      .history-fields label { flex: 1 1 100%; }
+      .history-fields .btn-primary { width: 100%; }
     }
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
@@ -528,16 +556,27 @@
             <div><h2>Devices</h2><p class="muted">Live positions, battery state and tracker settings.</p></div>
           </div>
           <p id="message" class="muted" role="status" aria-live="polite"></p>
-          <section id="history-controls" class="card" hidden>
-            <h2 id="history-title">Trip history</h2>
-            <label for="history-days">Look back: <span id="history-days-label">1</span> day(s)</label>
-            <input id="history-days" type="range" min="1" max="14" value="1">
+          <section id="history-controls" class="card history-panel" aria-label="Breadcrumb trail controls" hidden>
+            <div class="history-head">
+              <div>
+                <h2 id="history-title">Breadcrumb trail</h2>
+                <p id="history-summary" class="history-summary muted"></p>
+              </div>
+              <button id="close-history" class="btn-ghost" type="button">Close</button>
+            </div>
+            <div id="history-presets" class="history-presets" role="group" aria-label="History range presets">
+              <button class="history-preset" type="button" data-hours="1">1 h</button>
+              <button class="history-preset" type="button" data-hours="6">6 h</button>
+              <button class="history-preset" type="button" data-hours="24">24 h</button>
+              <button class="history-preset" type="button" data-hours="168">7 days</button>
+              <button class="history-preset" type="button" data-custom="true">Custom</button>
+            </div>
             <div class="history-fields">
               <label>From <input id="history-from" type="datetime-local"></label>
               <label>To <input id="history-to" type="datetime-local"></label>
-              <button id="load-history" type="button">Load route</button>
-              <button id="close-history" type="button">Close</button>
+              <button id="load-history" class="btn-primary" type="button">Load trail</button>
             </div>
+            <p id="history-status" class="history-status muted" role="status" aria-live="polite"></p>
           </section>
           <div id="map" aria-label="Device location map"></div>
           <div class="device-filters" aria-label="Filter devices">
@@ -870,6 +909,10 @@
     const createDeviceForm = document.querySelector('#create-device-form');
     const createDeviceError = document.querySelector('#create-device-error');
     const historyControls = document.querySelector('#history-controls');
+    const historyFromInput = document.querySelector('#history-from');
+    const historyToInput = document.querySelector('#history-to');
+    const historySummary = document.querySelector('#history-summary');
+    const historyStatus = document.querySelector('#history-status');
     const usersList = document.querySelector('#users-list');
     const userMessage = document.querySelector('#user-message');
     const createUserForm = document.querySelector('#create-user-form');
@@ -896,8 +939,10 @@
     let map = null;
     let markers = [];
     let accuracyCircles = [];
-    let historyLine = null;
+    let historyLayerGroup = null;
     let historyDevice = null;
+    let historyView = null;
+    let historyRequestId = 0;
     let zonesMap = null;
     let zoneLayerGroup = null;
     let zoneDraft = [];
@@ -1019,6 +1064,8 @@
       loginError.textContent = '';
       historyControls.hidden = true;
       historyDevice = null;
+      historyView = null;
+      clearHistoryLayers();
       if (createDeviceDialog.open) createDeviceDialog.close();
       setLoginMode(loginMode);
     }
@@ -1467,42 +1514,205 @@
       enrollmentDialog.showModal();
     }
 
-    function showHistory(device) {
-      historyDevice = device;
+    function setHistoryStatus(text, isError = false) {
+      historyStatus.textContent = text;
+      historyStatus.className = isError ? 'history-status danger' : 'history-status muted';
+    }
+
+    function setHistoryPreset(hours) {
       const end = new Date();
-      document.querySelector('#history-title').textContent = `Trip history — ${device.name}`;
-      document.querySelector('#history-days').value = '1';
-      document.querySelector('#history-days-label').textContent = '1';
-      document.querySelector('#history-to').value = localDateTimeValue(end);
-      document.querySelector('#history-from').value = localDateTimeValue(new Date(end.getTime() - 24 * 60 * 60 * 1000));
+      const from = new Date(end.getTime() - Number(hours) * 60 * 60 * 1000);
+      historyFromInput.value = localDateTimeValue(from);
+      historyToInput.value = localDateTimeValue(end);
+      document.querySelectorAll('.history-preset').forEach(button => {
+        button.classList.toggle('on', button.dataset.hours === String(hours));
+      });
+    }
+
+    function markCustomHistoryPreset() {
+      document.querySelectorAll('.history-preset').forEach(button => {
+        button.classList.toggle('on', button.dataset.custom === 'true');
+      });
+    }
+
+    function formatHistoryTime(value) {
+      return new Date(value).toLocaleString([], {
+        month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'
+      });
+    }
+
+    function haversineMeters(a, b) {
+      const radius = 6371000;
+      const lat1 = a.latitude * Math.PI / 180;
+      const lat2 = b.latitude * Math.PI / 180;
+      const dLat = (b.latitude - a.latitude) * Math.PI / 180;
+      const dLon = (b.longitude - a.longitude) * Math.PI / 180;
+      const value = Math.sin(dLat / 2) ** 2 +
+        Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
+      return 2 * radius * Math.asin(Math.min(1, Math.sqrt(value)));
+    }
+
+    function historyPopup(location) {
+      const lines = [`<strong>${escapePolicyHtml(new Date(location.recorded_at).toLocaleString())}</strong>`];
+      lines.push(`Accuracy: ${escapePolicyHtml(Math.round(location.accuracy_meters))} m`);
+      if (location.speed_meters_per_second != null) {
+        lines.push(`Speed: ${escapePolicyHtml((location.speed_meters_per_second * 3.6).toFixed(1))} km/h`);
+      }
+      if (location.location_source) {
+        lines.push(`Source: ${escapePolicyHtml(locationSourceLabel(location.location_source))}`);
+      }
+      if (location.battery_percent != null) {
+        lines.push(`Battery: ${escapePolicyHtml(location.battery_percent)}%${location.charging ? ' · charging' : ''}`);
+      }
+      return lines.join('<br>');
+    }
+
+    function trailEndpointIcon(label, color, combined = false) {
+      return L.divIcon({
+        className: combined ? 'trail-endpoint combined' : 'trail-endpoint',
+        html: `<span style="background:${color}">${label}</span>`,
+        iconSize: combined ? [40, 28] : [28, 28],
+        iconAnchor: combined ? [20, 14] : [14, 14],
+        popupAnchor: [0, -14],
+      });
+    }
+
+    function trailColor(ratio) {
+      const start = [242, 183, 52];
+      const end = [86, 226, 192];
+      const value = Math.max(0, Math.min(1, ratio));
+      const channel = index => Math.round(start[index] + (end[index] - start[index]) * value);
+      return `rgb(${channel(0)}, ${channel(1)}, ${channel(2)})`;
+    }
+
+    function clearHistoryLayers() {
+      if (historyLayerGroup && map) map.removeLayer(historyLayerGroup);
+      historyLayerGroup = null;
+    }
+
+    function showHistory(device) {
+      ensureMap();
+      historyDevice = device;
+      historyView = { center: map.getCenter(), zoom: map.getZoom() };
+      document.querySelector('#history-title').textContent = `Breadcrumb trail — ${device.name}`;
+      historySummary.textContent = '';
+      setHistoryStatus('');
+      setHistoryPreset(24);
       historyControls.hidden = false;
+      historyControls.scrollIntoView({ block: 'start' });
+      markers.forEach(marker => map.removeLayer(marker));
+      markers = [];
+      accuracyCircles.forEach(circle => map.removeLayer(circle));
+      accuracyCircles = [];
+      map.closePopup();
       loadHistory();
     }
 
     async function loadHistory() {
       if (!historyDevice) return;
-      const from = new Date(document.querySelector('#history-from').value);
-      const to = new Date(document.querySelector('#history-to').value);
+      const from = new Date(historyFromInput.value);
+      const to = new Date(historyToInput.value);
       if (!Number.isFinite(from.getTime()) || !Number.isFinite(to.getTime()) || from >= to) {
-        return setMessage('Choose a valid start and end time.', true);
+        setHistoryStatus('Choose a valid start and end time.', true);
+        return;
       }
+      const requestId = ++historyRequestId;
+      const requestedDevice = historyDevice;
+      setHistoryStatus('Loading trail…');
       try {
-        ensureMap();
         const query = new URLSearchParams({ from: from.toISOString(), to: to.toISOString(), limit: '5000' });
-        const { locations } = await api(`/api/admin/devices/${encodeURIComponent(historyDevice.id)}/locations?${query}`);
-        if (!locations.length) {
-          if (historyLine) map.removeLayer(historyLine);
-          historyLine = null;
-          return setMessage(`No locations for ${historyDevice.name} in that time window.`);
-        }
-        const points = locations.map(point => [point.latitude, point.longitude]).reverse();
-        map.fitBounds(points, { padding: [20, 20] });
-        if (historyLine) map.removeLayer(historyLine);
-        historyLine = L.polyline(points, { color: '#356ac3' }).addTo(map);
-        setMessage(`Showing ${points.length} locations for ${historyDevice.name} in the selected window.`);
+        const { locations } = await api(`/api/admin/devices/${encodeURIComponent(requestedDevice.id)}/locations?${query}`);
+        if (requestId !== historyRequestId || historyDevice?.id !== requestedDevice.id) return;
+        renderHistoryTrail(locations);
       } catch (error) {
-        setMessage(error.message, true);
+        if (requestId === historyRequestId) setHistoryStatus(error.message, true);
       }
+    }
+
+    function renderHistoryTrail(locations) {
+      clearHistoryLayers();
+      const ordered = locations.slice().reverse();
+      if (!ordered.length) {
+        historySummary.textContent = '';
+        setHistoryStatus(`No locations for ${historyDevice.name} in that window.`, true);
+        return;
+      }
+      const points = ordered.map(location => [location.latitude, location.longitude]);
+      map.fitBounds(L.latLngBounds(points), { padding: [32, 32], maxZoom: 17 });
+      historyLayerGroup = L.layerGroup().addTo(map);
+
+      const segments = Math.min(30, Math.max(1, points.length - 1));
+      for (let index = 0; index < segments; index += 1) {
+        const start = Math.floor(index * (points.length - 1) / segments);
+        const end = Math.floor((index + 1) * (points.length - 1) / segments);
+        if (end <= start) continue;
+        L.polyline(points.slice(start, end + 1), {
+          color: trailColor(segments === 1 ? 1 : index / (segments - 1)),
+          weight: 5,
+          opacity: .9,
+          lineJoin: 'round',
+          lineCap: 'round',
+        }).addTo(historyLayerGroup);
+      }
+
+      const first = ordered[0];
+      const last = ordered[ordered.length - 1];
+      if (haversineMeters(first, last) < 25) {
+        const popup = `<strong>Start</strong><br>${historyPopup(first)}<br><br>` +
+          `<strong>End</strong><br>${historyPopup(last)}`;
+        L.marker(points[0], {
+          icon: trailEndpointIcon('A/B', '#0d7b74', true),
+          zIndexOffset: 1000,
+          title: 'Start and end of trail',
+        }).bindPopup(popup).addTo(historyLayerGroup);
+      } else {
+        L.marker(points[0], {
+          icon: trailEndpointIcon('A', '#0d7b74'),
+          zIndexOffset: 1000,
+          title: 'Start of trail',
+        }).bindPopup(historyPopup(first)).addTo(historyLayerGroup);
+        L.marker(points[points.length - 1], {
+          icon: trailEndpointIcon('B', '#b43838'),
+          zIndexOffset: 1000,
+          title: 'End of trail',
+        }).bindPopup(historyPopup(last)).addTo(historyLayerGroup);
+      }
+
+      const interior = ordered.slice(1, -1);
+      const step = Math.max(1, Math.ceil(interior.length / 200));
+      for (let index = 0; index < interior.length; index += step) {
+        const location = interior[index];
+        L.circleMarker([location.latitude, location.longitude], {
+          radius: 3,
+          color: '#ffffff',
+          weight: 1,
+          fillColor: '#0d7b74',
+          fillOpacity: 1,
+        }).bindPopup(historyPopup(location)).addTo(historyLayerGroup);
+      }
+
+      let distance = 0;
+      for (let index = 1; index < ordered.length; index += 1) {
+        distance += haversineMeters(ordered[index - 1], ordered[index]);
+      }
+      const distanceText = distance >= 1000 ? `${(distance / 1000).toFixed(1)} km` : `${Math.round(distance)} m`;
+      historySummary.textContent =
+        `${ordered.length} points · ${distanceText} · ${formatHistoryTime(ordered[0].recorded_at)} → ${formatHistoryTime(ordered[ordered.length - 1].recorded_at)}`;
+      setHistoryStatus(locations.length >= 5000 ? 'Showing the newest 5000 fixes in the selected window.' : '');
+    }
+
+    function closeHistory() {
+      historyControls.hidden = true;
+      historyRequestId += 1;
+      historyDevice = null;
+      clearHistoryLayers();
+      historySummary.textContent = '';
+      setHistoryStatus('');
+      const restoreView = historyView;
+      historyView = null;
+      refresh().finally(() => {
+        if (map && restoreView) map.setView(restoreView.center, restoreView.zoom);
+      });
     }
 
     async function showTelemetry(device) {
@@ -1787,7 +1997,7 @@
           }
           deviceList.append(row);
 
-          if (device.current_location) {
+          if (!historyDevice && device.current_location) {
             const point = device.current_location;
             const marker = L.marker([point.latitude, point.longitude]).addTo(map).bindPopup(mapPopup(device));
             markers.push(marker);
@@ -1805,7 +2015,7 @@
             }
           }
         }
-        if (markers.length) map.fitBounds(L.featureGroup(markers).getBounds().pad(.25));
+        if (!historyDevice && markers.length) map.fitBounds(L.featureGroup(markers).getBounds().pad(.25));
         applyDeviceFilter();
         setMessage('');
       } catch (error) {
@@ -2081,18 +2291,22 @@
       }
     });
 
-    document.querySelector('#history-days').addEventListener('input', event => {
-      const days = Number(event.target.value);
-      document.querySelector('#history-days-label').textContent = String(days);
-      const end = new Date();
-      document.querySelector('#history-to').value = localDateTimeValue(end);
-      document.querySelector('#history-from').value = localDateTimeValue(new Date(end.getTime() - days * 24 * 60 * 60 * 1000));
+    document.querySelectorAll('.history-preset').forEach(button => {
+      button.addEventListener('click', () => {
+        if (button.dataset.hours) {
+          setHistoryPreset(Number(button.dataset.hours));
+          loadHistory();
+        } else {
+          markCustomHistoryPreset();
+          historyFromInput.focus();
+        }
+      });
+    });
+    [historyFromInput, historyToInput].forEach(input => {
+      input.addEventListener('change', markCustomHistoryPreset);
     });
     document.querySelector('#load-history').addEventListener('click', loadHistory);
-    document.querySelector('#close-history').addEventListener('click', () => {
-      historyControls.hidden = true;
-      historyDevice = null;
-    });
+    document.querySelector('#close-history').addEventListener('click', closeHistory);
 
     window.addEventListener('hashchange', () => {
       if (!currentUser) return;
