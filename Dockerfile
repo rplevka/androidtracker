@@ -17,5 +17,6 @@ FROM gcr.io/distroless/static-debian12:nonroot
 WORKDIR /app
 COPY --from=build /out/kidstracker /app/kidstracker
 COPY --from=build /src/web /app/web
+USER nonroot:nonroot
 EXPOSE 8080
 ENTRYPOINT ["/app/kidstracker"]

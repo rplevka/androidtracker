@@ -113,6 +113,21 @@ jobs:
           bash scripts/test-android-debloat.sh
           bash scripts/check-web.sh
 
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Trivy filesystem scan
+        uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,secret,misconfig
+          severity: MEDIUM,HIGH,CRITICAL
+          exit-code: '1'
+          ignore-unfixed: false
+          skip-dirs: .git
+
   container:
     runs-on: ubuntu-latest
     steps:
@@ -129,4 +144,12 @@ jobs:
           POSTGRES_PASSWORD: ci-only-database-password
         run: docker compose -f portainer-stack.yml config -q
       - name: Build API image
-        run: docker build -t kidstracker-api .
+        run: docker build -t kidstracker-api:scan .
+      - name: Trivy image scan
+        uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8
+        with:
+          image-ref: kidstracker-api:scan
+          severity: MEDIUM,HIGH,CRITICAL
+          exit-code: '1'
+          ignore-unfixed: false
+          vuln-type: os,library
