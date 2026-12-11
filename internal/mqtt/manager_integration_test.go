@@ -181,7 +181,7 @@ func TestManagerReconnectsAfterBrokerOutage(t *testing.T) {
 	manager.PublishLocation(device, reconnectLocation(51.5))
 	waitForPayload(t, &mu, messages, topic, `"latitude":51.5`, 5*time.Second)
 	// Let the QoS 1 publish receive its PUBACK before breaking the connection.
-	// Paho v1.5.1 has a known benign race when resuming an in-flight packet
+	// Older Paho versions have a known race when resuming an in-flight packet
 	// during reconnect, which the race detector can flag (paho issue #703).
 	time.Sleep(250 * time.Millisecond)
 
