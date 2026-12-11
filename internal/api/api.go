@@ -399,6 +399,16 @@ func validEffectivePolicySource(source string) bool {
 	}
 }
 
+func validAllowedAreaState(state string) bool {
+	switch state {
+	case domain.AllowedAreaStateInside, domain.AllowedAreaStateOutside,
+		domain.AllowedAreaStateUnknown, domain.AllowedAreaStateInactive:
+		return true
+	default:
+		return false
+	}
+}
+
 func validTelemetryInterval(value int) bool {
 	return value >= 1 && value <= telemetryMaxIntervalSeconds
 }
@@ -440,6 +450,9 @@ func validateTelemetry(telemetry domain.Telemetry) error {
 	}
 	if telemetry.EffectiveSyncIntervalSeconds != nil && !validTelemetryInterval(*telemetry.EffectiveSyncIntervalSeconds) {
 		return errors.New("invalid telemetry effective sync interval")
+	}
+	if telemetry.AllowedAreaState != nil && !validAllowedAreaState(*telemetry.AllowedAreaState) {
+		return errors.New("invalid telemetry allowed area state")
 	}
 	if telemetry.ManualOverrideUntil != nil && telemetry.ManualOverrideUntil.IsZero() {
 		return errors.New("invalid telemetry manual override deadline")

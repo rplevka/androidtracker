@@ -17,6 +17,7 @@ class PolicyTelemetryTest {
         nextChangeAt: Instant? = null,
         nextChangeReason: String? = null,
         safetyCapApplied: Boolean = false,
+        allowedAreaState: AllowedAreaState = AllowedAreaState.INSIDE,
     ) = EffectivePolicy(
         locationIntervalSeconds = 10,
         syncIntervalSeconds = 30,
@@ -24,7 +25,8 @@ class PolicyTelemetryTest {
         activeScheduleId = activeScheduleId,
         activeZoneId = activeZoneId,
         manual = source == PolicySource.MANUAL,
-        insideAllowedArea = true,
+        insideAllowedArea = allowedAreaState == AllowedAreaState.INSIDE,
+        allowedAreaState = allowedAreaState,
         safetyCapApplied = safetyCapApplied,
         overrideUntil = overrideUntil,
         nextChangeAt = nextChangeAt,
@@ -51,10 +53,22 @@ class PolicyTelemetryTest {
         assertEquals("schedule-1", json.getString("active_schedule_id"))
         assertFalse(json.has("active_zone_id"))
         assertTrue(json.getBoolean("inside_allowed_area"))
+        assertEquals("inside", json.getString("allowed_area_state"))
         assertTrue(json.getBoolean("safety_cap_applied"))
         assertEquals(next.toString(), json.getString("next_policy_change_at"))
         assertEquals("schedule_end", json.getString("next_policy_change_reason"))
         assertEquals(2, json.getJSONArray("policy_capabilities").length())
+    }
+
+    @Test
+    fun serializesUnknownAllowedAreaState() {
+        val json = DeviceTelemetry.policyJson(
+            policy(allowedAreaState = AllowedAreaState.UNKNOWN),
+            listOf("zones_v2"),
+        )
+        requireNotNull(json)
+        assertEquals("unknown", json.getString("allowed_area_state"))
+        assertFalse(json.getBoolean("inside_allowed_area"))
     }
 
     @Test

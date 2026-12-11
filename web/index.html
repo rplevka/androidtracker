@@ -2136,6 +2136,8 @@
     }
 
     function policyZoneState(zoneId) {
+      const zone = (policyDevice?.zones || []).find(item => item.id === zoneId);
+      if (zone?.allowed_area && policyTelemetry?.allowed_area_state === 'unknown') return 'unknown';
       return (policyData && policyData.zone_states ? policyData.zone_states : []).find(item => item.zone_id === zoneId)?.state || 'unknown';
     }
 
@@ -2249,9 +2251,20 @@
       );
       const capabilities = Array.isArray(telemetry.policy_capabilities) ? telemetry.policy_capabilities : [];
       const canZones = capabilities.includes('zones_v2');
-      const insideText = telemetry.inside_allowed_area === true
-        ? 'Yes'
-        : telemetry.inside_allowed_area === false ? 'No' : 'Unknown';
+      const allowedZones = (policyDevice.zones || []).filter(zone => zone.allowed_area);
+      const reportedAllowedAreaState = ['inside', 'outside', 'unknown', 'inactive'].includes(telemetry.allowed_area_state)
+        ? telemetry.allowed_area_state
+        : null;
+      const allowedAreaState = reportedAllowedAreaState
+        || (!allowedZones.length ? 'inactive'
+          : telemetry.inside_allowed_area === true ? 'inside'
+            : telemetry.inside_allowed_area === false ? 'outside' : 'unknown');
+      const insideText = {
+        inside: 'Yes',
+        outside: 'No',
+        unknown: 'Unknown',
+        inactive: 'No allowed areas'
+      }[allowedAreaState] || 'Unknown';
       const status = document.querySelector('#policy-status');
       const battery = policyDevice.battery_percent ?? policyDevice.current_location?.battery_percent;
       status.textContent = `${policyDevice.last_seen ? `Last seen ${new Date(policyDevice.last_seen).toLocaleString()}` : 'Never seen'} · Battery ${battery == null ? 'unknown' : `${battery}%`} · ${policyDevice.activated ? 'Active' : 'Pending'}`;
@@ -2285,6 +2298,8 @@
         </div>
         ${source ? '' : '<p class="policy-note">Policy details are unavailable. The base config is shown; update the tracker app to report schedules and overrides.</p>'}
         ${source && capabilities.length === 0 ? '<p class="policy-note">The phone reports a policy but not its capability list.</p>' : ''}
+        ${allowedAreaState === 'unknown' ? '<p class="policy-note">The phone has not confirmed whether it is inside an allowed area. The safety cap treats it as outside.</p>' : ''}
+        ${allowedAreaState === 'inactive' ? '<p class="policy-note">No allowed zones are assigned, so the safety cap is inactive.</p>' : ''}
         ${telemetry.safety_cap_applied ? '<p class="policy-note">The safety cap is shortening the reported intervals.</p>' : ''}
         ${overrideActive ? '<div class="policy-warning">Manual override is active. Automatic schedules, boosts, and the safety cap are bypassed.</div>' : ''}
         ${serverOverride && !overrideActive ? '<div class="policy-warning">An override is stored on the server but the phone has not reported it yet. Do not assume the new cadence is active.</div>' : ''}

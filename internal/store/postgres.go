@@ -186,9 +186,10 @@ func (p *Postgres) RecordTelemetry(ctx context.Context, deviceID string, telemet
 			battery_temperature_c, wake_delay_seconds, sync_duration_ms, queue_size, config_version,
 			effective_policy_source, effective_location_interval_seconds, effective_sync_interval_seconds,
 			active_schedule_id, active_zone_id, inside_allowed_area, safety_cap_applied,
-			manual_override_until, next_policy_change_at, next_policy_change_reason, policy_capabilities)
+			manual_override_until, next_policy_change_at, next_policy_change_reason, policy_capabilities,
+			allowed_area_state)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
-			$17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)
+			$17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28)
 		ON CONFLICT (device_id, recorded_at) DO NOTHING`,
 		deviceID, telemetry.RecordedAt, telemetry.BatteryPercent, telemetry.Charging, telemetry.ScreenOn,
 		telemetry.DeviceLocked, telemetry.DeviceIdle, telemetry.PowerSaveMode, telemetry.StandbyBucket,
@@ -197,7 +198,8 @@ func (p *Postgres) RecordTelemetry(ctx context.Context, deviceID string, telemet
 		telemetry.EffectivePolicySource, telemetry.EffectiveLocationIntervalSeconds,
 		telemetry.EffectiveSyncIntervalSeconds, telemetry.ActiveScheduleID, telemetry.ActiveZoneID,
 		telemetry.InsideAllowedArea, telemetry.SafetyCapApplied, telemetry.ManualOverrideUntil,
-		telemetry.NextPolicyChangeAt, telemetry.NextPolicyChangeReason, telemetry.PolicyCapabilities); err != nil {
+		telemetry.NextPolicyChangeAt, telemetry.NextPolicyChangeReason, telemetry.PolicyCapabilities,
+		telemetry.AllowedAreaState); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE devices SET
@@ -1816,7 +1818,8 @@ func (p *Postgres) TelemetryHistory(ctx context.Context, deviceID string, from, 
 		gps_enabled, battery_temperature_c, wake_delay_seconds, sync_duration_ms, queue_size, config_version,
 		effective_policy_source, effective_location_interval_seconds, effective_sync_interval_seconds,
 		active_schedule_id, active_zone_id, inside_allowed_area, safety_cap_applied,
-		manual_override_until, next_policy_change_at, next_policy_change_reason, policy_capabilities
+		manual_override_until, next_policy_change_at, next_policy_change_reason, policy_capabilities,
+		allowed_area_state
 		FROM device_telemetry WHERE device_id = $1 AND recorded_at >= $2 AND recorded_at <= $3
 		ORDER BY recorded_at DESC LIMIT $4`, deviceID, from, to, limit)
 	if err != nil {
@@ -1833,7 +1836,8 @@ func (p *Postgres) TelemetryHistory(ctx context.Context, deviceID string, from, 
 			&item.EffectivePolicySource, &item.EffectiveLocationIntervalSeconds,
 			&item.EffectiveSyncIntervalSeconds, &item.ActiveScheduleID, &item.ActiveZoneID,
 			&item.InsideAllowedArea, &item.SafetyCapApplied, &item.ManualOverrideUntil,
-			&item.NextPolicyChangeAt, &item.NextPolicyChangeReason, &item.PolicyCapabilities); err != nil {
+			&item.NextPolicyChangeAt, &item.NextPolicyChangeReason, &item.PolicyCapabilities,
+			&item.AllowedAreaState); err != nil {
 			return nil, err
 		}
 		telemetry = append(telemetry, item)

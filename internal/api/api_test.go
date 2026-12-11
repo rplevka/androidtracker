@@ -716,6 +716,44 @@ func TestTelemetryAcceptsPolicyFields(t *testing.T) {
 	}
 }
 
+func TestTelemetryAcceptsAllowedAreaState(t *testing.T) {
+	repo := &fakeRepository{config: domain.DefaultConfig()}
+	server := New(repo, "admin-secret")
+	recordedAt := time.Now().UTC().Truncate(time.Second)
+	body := `{"version":1,"telemetry":{` +
+		`"recorded_at":"` + recordedAt.Format(time.RFC3339) + `",` +
+		`"inside_allowed_area":false,` +
+		`"allowed_area_state":"unknown"` +
+		`}}`
+	request := httptest.NewRequest(http.MethodPost, "/v1/config/ack", strings.NewReader(body))
+	request.Header.Set("Authorization", "Bearer device-token")
+	recorder := httptest.NewRecorder()
+	server.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	if len(repo.telemetry) != 1 {
+		t.Fatalf("telemetry records = %d, want 1", len(repo.telemetry))
+	}
+	got := repo.telemetry[0].AllowedAreaState
+	if got == nil || *got != "unknown" {
+		t.Fatalf("allowed area state = %v, want unknown", got)
+	}
+}
+
+func TestTelemetryRejectsInvalidAllowedAreaState(t *testing.T) {
+	server := New(&fakeRepository{}, "admin-secret")
+	body := `{"version":1,"telemetry":{"recorded_at":"` + time.Now().UTC().Format(time.RFC3339) +
+		`","allowed_area_state":"maybe"}}`
+	request := httptest.NewRequest(http.MethodPost, "/v1/config/ack", strings.NewReader(body))
+	request.Header.Set("Authorization", "Bearer device-token")
+	recorder := httptest.NewRecorder()
+	server.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusBadRequest)
+	}
+}
+
 func TestTelemetryRejectsInvalidPolicySource(t *testing.T) {
 	server := New(&fakeRepository{}, "admin-secret")
 	body := `{"version":1,"telemetry":{"recorded_at":"` + time.Now().UTC().Format(time.RFC3339) +

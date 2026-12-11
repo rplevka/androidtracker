@@ -67,6 +67,7 @@ func TestTelemetryPolicyFieldsJSON(t *testing.T) {
 	scheduleID := "schedule-1"
 	zoneID := "zone-1"
 	insideAllowedArea := true
+	allowedAreaState := AllowedAreaStateInside
 	safetyCapApplied := false
 	overrideUntil := time.Date(2026, 11, 26, 14, 15, 0, 0, time.UTC)
 	nextChange := time.Date(2026, 11, 26, 14, 30, 0, 0, time.UTC)
@@ -80,6 +81,7 @@ func TestTelemetryPolicyFieldsJSON(t *testing.T) {
 		ActiveScheduleID:                 &scheduleID,
 		ActiveZoneID:                     &zoneID,
 		InsideAllowedArea:                &insideAllowedArea,
+		AllowedAreaState:                 &allowedAreaState,
 		SafetyCapApplied:                 &safetyCapApplied,
 		ManualOverrideUntil:              &overrideUntil,
 		NextPolicyChangeAt:               &nextChange,
@@ -101,6 +103,7 @@ func TestTelemetryPolicyFieldsJSON(t *testing.T) {
 		"active_schedule_id",
 		"active_zone_id",
 		"inside_allowed_area",
+		"allowed_area_state",
 		"safety_cap_applied",
 		"manual_override_until",
 		"next_policy_change_at",
@@ -121,6 +124,7 @@ func TestTelemetryPolicyFieldsJSON(t *testing.T) {
 		decoded.ActiveScheduleID == nil || *decoded.ActiveScheduleID != scheduleID ||
 		decoded.ActiveZoneID == nil || *decoded.ActiveZoneID != zoneID ||
 		decoded.InsideAllowedArea == nil || *decoded.InsideAllowedArea != insideAllowedArea ||
+		decoded.AllowedAreaState == nil || *decoded.AllowedAreaState != allowedAreaState ||
 		decoded.SafetyCapApplied == nil || *decoded.SafetyCapApplied != safetyCapApplied ||
 		decoded.ManualOverrideUntil == nil || !decoded.ManualOverrideUntil.Equal(overrideUntil) ||
 		decoded.NextPolicyChangeAt == nil || !decoded.NextPolicyChangeAt.Equal(nextChange) ||

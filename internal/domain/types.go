@@ -337,6 +337,13 @@ type Location struct {
 	ReceivedAt       time.Time `json:"received_at,omitempty"`
 }
 
+const (
+	AllowedAreaStateInside   = "inside"
+	AllowedAreaStateOutside  = "outside"
+	AllowedAreaStateUnknown  = "unknown"
+	AllowedAreaStateInactive = "inactive"
+)
+
 type Telemetry struct {
 	RecordedAt          time.Time `json:"recorded_at"`
 	BatteryPercent      *int      `json:"battery_percent,omitempty"`
@@ -360,6 +367,7 @@ type Telemetry struct {
 	ActiveScheduleID                 *string    `json:"active_schedule_id,omitempty"`
 	ActiveZoneID                     *string    `json:"active_zone_id,omitempty"`
 	InsideAllowedArea                *bool      `json:"inside_allowed_area,omitempty"`
+	AllowedAreaState                 *string    `json:"allowed_area_state,omitempty"`
 	SafetyCapApplied                 *bool      `json:"safety_cap_applied,omitempty"`
 	ManualOverrideUntil              *time.Time `json:"manual_override_until,omitempty"`
 	NextPolicyChangeAt               *time.Time `json:"next_policy_change_at,omitempty"`

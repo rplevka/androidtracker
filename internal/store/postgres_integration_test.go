@@ -144,6 +144,7 @@ func TestPostgresPostGISRoundTrip(t *testing.T) {
 	policySource, activeScheduleID, activeZoneID := "schedule", "schedule-1", "zone-1"
 	effectiveLocation, effectiveSync := 10, 30
 	insideAllowedArea, safetyCapApplied := true, false
+	allowedAreaState := domain.AllowedAreaStateInside
 	manualOverrideUntil := telemetryRecordedAt.Add(15 * time.Minute)
 	nextPolicyChangeAt := telemetryRecordedAt.Add(30 * time.Minute)
 	nextPolicyChangeReason := "schedule_end"
@@ -157,6 +158,7 @@ func TestPostgresPostGISRoundTrip(t *testing.T) {
 		EffectivePolicySource: &policySource, EffectiveLocationIntervalSeconds: &effectiveLocation,
 		EffectiveSyncIntervalSeconds: &effectiveSync, ActiveScheduleID: &activeScheduleID,
 		ActiveZoneID: &activeZoneID, InsideAllowedArea: &insideAllowedArea,
+		AllowedAreaState: &allowedAreaState,
 		SafetyCapApplied: &safetyCapApplied, ManualOverrideUntil: &manualOverrideUntil,
 		NextPolicyChangeAt: &nextPolicyChangeAt, NextPolicyChangeReason: &nextPolicyChangeReason,
 		PolicyCapabilities: policyCapabilities,
@@ -179,6 +181,7 @@ func TestPostgresPostGISRoundTrip(t *testing.T) {
 		gotTelemetry.ActiveScheduleID == nil || *gotTelemetry.ActiveScheduleID != activeScheduleID ||
 		gotTelemetry.ActiveZoneID == nil || *gotTelemetry.ActiveZoneID != activeZoneID ||
 		gotTelemetry.InsideAllowedArea == nil || *gotTelemetry.InsideAllowedArea != insideAllowedArea ||
+		gotTelemetry.AllowedAreaState == nil || *gotTelemetry.AllowedAreaState != allowedAreaState ||
 		gotTelemetry.SafetyCapApplied == nil || *gotTelemetry.SafetyCapApplied != safetyCapApplied ||
 		gotTelemetry.ManualOverrideUntil == nil || !gotTelemetry.ManualOverrideUntil.Equal(manualOverrideUntil) ||
 		gotTelemetry.NextPolicyChangeAt == nil || !gotTelemetry.NextPolicyChangeAt.Equal(nextPolicyChangeAt) ||

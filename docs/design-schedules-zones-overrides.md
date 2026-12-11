@@ -439,6 +439,7 @@ Add to each telemetry record:
   "active_schedule_id": "uuid",
   "active_zone_id": null,
   "inside_allowed_area": true,
+  "allowed_area_state": "inside",
   "safety_cap_applied": false,
   "manual_override_until": null,
   "next_policy_change_at": "2026-11-26T14:30:00Z",
@@ -447,6 +448,7 @@ Add to each telemetry record:
 }
 ```
 
+- `allowed_area_state` is one of `inside`, `outside`, `unknown`, or `inactive`. It distinguishes a confirmed outside state from an unconfirmed geofence state; the safety cap still treats `unknown` as outside.
 - The phone is the source of truth. The web UI displays these values rather than re-resolving policy server-side.
 - If an older app does not report them, the UI falls back to base config and shows “policy details unavailable — update the app”.
 - No additional location data is collected.

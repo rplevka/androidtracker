@@ -227,6 +227,7 @@ class PolicyResolverTest {
         )
         assertTrue(insideResult.hasAllowedAreas)
         assertTrue(insideResult.insideAllowedArea)
+        assertEquals(AllowedAreaState.INSIDE, insideResult.allowedAreaState)
 
         val outsideResult = selectPolicy(
             now = Instant.parse("2026-11-23T13:45:00Z"),
@@ -238,6 +239,7 @@ class PolicyResolverTest {
         )
         assertTrue(outsideResult.hasAllowedAreas)
         assertFalse(outsideResult.insideAllowedArea)
+        assertEquals(AllowedAreaState.OUTSIDE, outsideResult.allowedAreaState)
 
         val noAllowed = selectPolicy(
             now = Instant.parse("2026-11-23T13:45:00Z"),
@@ -249,6 +251,19 @@ class PolicyResolverTest {
         )
         assertFalse(noAllowed.hasAllowedAreas)
         assertFalse(noAllowed.insideAllowedArea)
+        assertEquals(AllowedAreaState.INACTIVE, noAllowed.allowedAreaState)
+
+        val unknown = selectPolicy(
+            now = Instant.parse("2026-11-23T13:45:00Z"),
+            zone = prague,
+            config = config(),
+            zones = listOf(allowed),
+            zoneStates = mapOf("school" to ZoneState(ZoneGeofence.STATE_UNKNOWN)),
+            boosts = emptyList(),
+        )
+        assertTrue(unknown.hasAllowedAreas)
+        assertFalse(unknown.insideAllowedArea)
+        assertEquals(AllowedAreaState.UNKNOWN, unknown.allowedAreaState)
     }
 
     @Test

@@ -13,6 +13,13 @@ enum class PolicySource(val wire: String) {
     BASE("base"),
 }
 
+enum class AllowedAreaState(val wire: String) {
+    INSIDE("inside"),
+    OUTSIDE("outside"),
+    UNKNOWN("unknown"),
+    INACTIVE("inactive"),
+}
+
 data class ActiveBoost(
     val zoneId: String,
     val priority: Int,
@@ -32,6 +39,7 @@ data class PolicySelection(
     val hasAllowedAreas: Boolean,
     val safetyCap: SafetyCap?,
     val overrideUntil: Instant?,
+    val allowedAreaState: AllowedAreaState = AllowedAreaState.UNKNOWN,
 )
 
 fun Schedule.isActiveAt(now: Instant, zone: ZoneId): Boolean {
@@ -55,6 +63,21 @@ private fun boundaryInstant(date: LocalDate, minuteOfDay: Int, zone: ZoneId): In
     return local.atZone(zone).toInstant()
 }
 
+private fun resolveAllowedAreaState(
+    allowedZones: List<TrackerZone>,
+    zoneStates: Map<String, ZoneState>,
+    zoneCacheLoaded: Boolean,
+): AllowedAreaState {
+    if (!zoneCacheLoaded) return AllowedAreaState.UNKNOWN
+    if (allowedZones.isEmpty()) return AllowedAreaState.INACTIVE
+    val states = allowedZones.map { zoneStates[it.id]?.state }
+    return when {
+        states.any { it == ZoneGeofence.STATE_INSIDE } -> AllowedAreaState.INSIDE
+        states.all { it == ZoneGeofence.STATE_OUTSIDE } -> AllowedAreaState.OUTSIDE
+        else -> AllowedAreaState.UNKNOWN
+    }
+}
+
 fun selectPolicy(
     now: Instant,
     zone: ZoneId,
@@ -68,8 +91,8 @@ fun selectPolicy(
     // A missing or malformed cache must fail closed: treat the device as
     // outside allowed areas until the first successful zone load.
     val hasAllowedAreas = !zoneCacheLoaded || allowedZones.isNotEmpty()
-    val insideAllowedArea = zoneCacheLoaded &&
-        allowedZones.any { zoneStates[it.id]?.state == ZoneGeofence.STATE_INSIDE }
+    val allowedAreaState = resolveAllowedAreaState(allowedZones, zoneStates, zoneCacheLoaded)
+    val insideAllowedArea = allowedAreaState == AllowedAreaState.INSIDE
     val cap = config.safetyCap
 
     val override = config.manualOverride?.takeIf { now.isBefore(it.overrideUntil) }
@@ -82,6 +105,7 @@ fun selectPolicy(
             activeZoneId = null,
             manual = true,
             insideAllowedArea = insideAllowedArea,
+            allowedAreaState = allowedAreaState,
             hasAllowedAreas = hasAllowedAreas,
             safetyCap = cap,
             overrideUntil = override.overrideUntil,
@@ -106,6 +130,7 @@ fun selectPolicy(
             activeZoneId = activeBoost.zoneId,
             manual = false,
             insideAllowedArea = insideAllowedArea,
+            allowedAreaState = allowedAreaState,
             hasAllowedAreas = hasAllowedAreas,
             safetyCap = cap,
             overrideUntil = null,
@@ -130,6 +155,7 @@ fun selectPolicy(
             activeZoneId = null,
             manual = false,
             insideAllowedArea = insideAllowedArea,
+            allowedAreaState = allowedAreaState,
             hasAllowedAreas = hasAllowedAreas,
             safetyCap = cap,
             overrideUntil = null,
@@ -159,6 +185,7 @@ fun selectPolicy(
             activeZoneId = activeSteadyZone.id,
             manual = false,
             insideAllowedArea = insideAllowedArea,
+            allowedAreaState = allowedAreaState,
             hasAllowedAreas = hasAllowedAreas,
             safetyCap = cap,
             overrideUntil = null,
@@ -173,6 +200,7 @@ fun selectPolicy(
         activeZoneId = null,
         manual = false,
         insideAllowedArea = insideAllowedArea,
+        allowedAreaState = allowedAreaState,
         hasAllowedAreas = hasAllowedAreas,
         safetyCap = cap,
         overrideUntil = null,
@@ -191,6 +219,7 @@ data class EffectivePolicy(
     val overrideUntil: Instant?,
     val nextChangeAt: Instant?,
     val nextChangeReason: String?,
+    val allowedAreaState: AllowedAreaState = AllowedAreaState.UNKNOWN,
 )
 
 fun finalizePolicy(
@@ -227,6 +256,7 @@ fun finalizePolicy(
         activeZoneId = selection.activeZoneId,
         manual = selection.manual,
         insideAllowedArea = selection.insideAllowedArea,
+        allowedAreaState = selection.allowedAreaState,
         safetyCapApplied = capApplied,
         overrideUntil = selection.overrideUntil,
         nextChangeAt = nextChange?.first,
