@@ -237,8 +237,17 @@
     #history-controls { margin: 0 0 1rem; }
     .history-fields { display: flex; align-items: end; gap: .75rem; flex-wrap: wrap; }
     #history-days { width: min(24rem, 80vw); }
-    #map { height: 55vh; min-height: 320px; border-radius: var(--radius); margin: 0 0 1rem; border: 1px solid var(--border); background: #b9d7ea; }
-    #zones-map { height: 55vh; min-height: 320px; border-radius: var(--radius); margin: 0 0 1rem; border: 1px solid var(--border); background: #b9d7ea; }
+    #map, #zones-map {
+      position: relative;
+      z-index: 0;
+      isolation: isolate;
+      height: 55vh;
+      min-height: 320px;
+      border-radius: var(--radius);
+      margin: 0 0 1rem;
+      border: 1px solid var(--border);
+      background: #b9d7ea;
+    }
     .zones-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(20rem, .8fr); gap: 1rem; align-items: start; }
     #zones-list { display: grid; gap: .55rem; }
     .zone-row { display: flex; align-items: center; gap: .65rem; padding: .65rem .7rem; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-soft); }
