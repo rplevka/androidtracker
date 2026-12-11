@@ -37,34 +37,33 @@ jobs:
         with:
           context: .
           file: ./Dockerfile
-          push: false
-          load: true
+          push: true
           platforms: linux/amd64
           build-args: |
             VERSION=${{ github.ref_name }}
             COMMIT=${{ github.sha }}
             BUILD_TIME=${{ github.event.head_commit.timestamp }}
-          tags: kidstracker-api:scan
+          tags: ghcr.io/${{ github.repository_owner }}/androidtracker-api:scan-${{ github.run_id }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - name: Trivy image scan
         uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8
         with:
-          image-ref: kidstracker-api:scan
+          image-ref: ghcr.io/${{ github.repository_owner }}/androidtracker-api:scan-${{ github.run_id }}
           severity: MEDIUM,HIGH,CRITICAL
           exit-code: '1'
           ignore-unfixed: false
           vuln-type: os,library
-      - name: Push scanned image
+      - name: Publish scanned image
         env:
           TAGS: ${{ steps.meta.outputs.tags }}
+          SCAN_TAG: ghcr.io/${{ github.repository_owner }}/androidtracker-api:scan-${{ github.run_id }}
         run: |
           set -euo pipefail
           while IFS= read -r tag; do
             if [ -z "$tag" ]; then
               continue
             fi
-            docker tag kidstracker-api:scan "$tag"
-            docker push "$tag"
+            docker buildx imagetools create --tag "$tag" "$SCAN_TAG"
           done <<< "$TAGS"
