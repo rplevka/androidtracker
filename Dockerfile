@@ -1,4 +1,4 @@
-FROM golang:1.26-alpine AS build
+FROM golang:1.27.5-alpine AS build
 ARG VERSION=dev
 ARG COMMIT=unknown
 ARG BUILD_TIME=unknown
