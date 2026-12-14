@@ -294,6 +294,8 @@
     .device-main { display: flex; align-items: center; gap: .65rem; flex-wrap: wrap; }
     .device-name { font-weight: 750; font-size: 1.02rem; }
     .device-status { color: var(--muted); font-size: .88rem; }
+    .device-policy { display: flex; align-items: center; gap: .45rem; flex-wrap: wrap; flex-basis: 100%; color: var(--muted); font-size: .8rem; }
+    .device-policy .policy-source { font-size: .62rem; }
     .config-state { display: inline-block; border-radius: 6px; padding: .22rem .4rem; font-size: .76rem; }
     .config-pending, .config-unsaved { color: #8a4b00; background: #e8b54a33; }
     .config-applied { color: #26743a; background: #4aaf5933; }
@@ -1793,6 +1795,15 @@
       try {
         ensureMap();
         const { devices } = await api('/api/admin/devices');
+        const telemetryByDevice = new Map();
+        await Promise.all(devices.filter(device => device.activated && !device.revoked).map(async device => {
+          try {
+            const { telemetry } = await api(`/api/admin/devices/${encodeURIComponent(device.id)}/telemetry?limit=1`);
+            telemetryByDevice.set(device.id, (telemetry || [])[0] || null);
+          } catch (_) {
+            telemetryByDevice.set(device.id, null);
+          }
+        }));
         deviceList.replaceChildren();
         markers.forEach(marker => map.removeLayer(marker));
         markers = [];
@@ -1817,13 +1828,16 @@
           if (device.revoked) {
             status.textContent = 'Revoked';
           } else if (device.activated) {
+            const telemetry = telemetryByDevice.get(device.id) || null;
             const tracking = device.config.enabled;
             const fixBase = device.current_location?.recorded_at || device.last_seen;
-            const fixEta = tracking
-              ? estimatedEta(fixBase, batteryAdjustedInterval(device.config.location_interval_seconds, battery, device.charging === true))
-              : 'paused';
+            const fixInterval = telemetry?.effective_location_interval_seconds ??
+              batteryAdjustedInterval(device.config.location_interval_seconds, battery, device.charging === true);
+            const fixEta = tracking ? estimatedEta(fixBase, fixInterval) : 'paused';
             const syncSeconds = tracking ? device.config.sync_interval_seconds : device.config.sleep_duration_seconds;
-            const syncEta = estimatedEta(device.last_seen, batteryAdjustedInterval(syncSeconds, battery, device.charging === true));
+            const syncInterval = telemetry?.effective_sync_interval_seconds ??
+              batteryAdjustedInterval(syncSeconds, battery, device.charging === true);
+            const syncEta = estimatedEta(device.last_seen, syncInterval);
             const fixSource = device.current_location?.location_source;
             const fixSourceText = fixSource ? ` · Fix source: ${locationSourceLabel(fixSource)}` : '';
             status.textContent = `Last seen: ${device.last_seen ? new Date(device.last_seen).toLocaleString() : 'never'} · Battery: ${battery == null ? 'unknown' : `${battery}%`}${charging} · Next fix: ${fixEta} · Next sync: ${syncEta}${fixSourceText}`;
@@ -1831,6 +1845,39 @@
             status.textContent = 'Awaiting activation';
           }
           main.append(name, status);
+          if (device.activated && !device.revoked) {
+            const telemetry = telemetryByDevice.get(device.id) || null;
+            const policyLine = document.createElement('span');
+            policyLine.className = 'device-policy';
+            const policyLabel = document.createElement('span');
+            policyLabel.textContent = 'Active policy:';
+            const policyBadge = document.createElement('span');
+            policyBadge.className = 'policy-source';
+            policyBadge.textContent = telemetry?.effective_policy_source
+              ? policySourceLabel(telemetry.effective_policy_source)
+              : 'Not reported';
+            policyLine.append(policyLabel, policyBadge);
+            const details = [];
+            if (telemetry?.effective_location_interval_seconds != null) {
+              details.push(`${telemetry.effective_location_interval_seconds}s fix`);
+            }
+            if (telemetry?.effective_sync_interval_seconds != null) {
+              details.push(`${telemetry.effective_sync_interval_seconds}s sync`);
+            }
+            if (telemetry?.next_policy_change_at) {
+              const nextChange = new Date(telemetry.next_policy_change_at);
+              if (Number.isFinite(nextChange.getTime())) {
+                details.push(`next change ${nextChange.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`);
+              }
+            }
+            if (telemetry?.safety_cap_applied) details.push('safety cap');
+            if (details.length) {
+              const detail = document.createElement('span');
+              detail.textContent = `· ${details.join(' · ')}`;
+              policyLine.append(detail);
+            }
+            main.append(policyLine);
+          }
           if (device.zones && device.zones.length) {
             const zoneLine = document.createElement('span');
             zoneLine.className = 'device-status';
