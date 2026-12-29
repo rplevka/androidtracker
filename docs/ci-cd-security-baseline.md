@@ -18,8 +18,8 @@
   service images are pinned to immutable digests.
 - Dependabot updates Go modules, Gradle dependencies, GitHub Actions, Docker,
   and Docker Compose files weekly with a 7-day cooldown. Updates are grouped
-  into minor/patch and major PRs. Dependabot PRs enable auto-merge only after
-  required checks pass.
+  into minor/patch and major PRs. Non-major Dependabot PRs enable auto-merge
+  only after required checks pass; major updates remain manual.
 - Production images are multi-stage, use distroless nonroot, and contain no
   package manager or build toolchain. Publish jobs only receive
   `packages: write`; pull-request jobs do not receive deployment secrets.
@@ -33,6 +33,12 @@
   2027-03-31.
 - **Dependabot security updates:** Dependabot security updates ignore the
   cooldown by design. They still must pass all required CI and Trivy checks.
+  Owner: project maintainer. Review by 2027-03-31.
+- **`pull_request_target` policy:** GitHub blocks `pull_request_target` in
+  public repositories by default. A repository Actions policy allows that
+  event only for `.github/workflows/dependabot-auto-merge.yml`. The workflow
+  never checks out pull request code; it checks the Dependabot author and
+  same-repository head, then enables auto-merge or reads Dependabot metadata.
   Owner: project maintainer. Review by 2027-03-31.
 
 ## Verification
