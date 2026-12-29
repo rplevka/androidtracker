@@ -19,7 +19,8 @@
 - Dependabot updates Go modules, Gradle dependencies, GitHub Actions, Docker,
   and Docker Compose files weekly with a 7-day cooldown. Updates are grouped
   into minor/patch and major PRs. Non-major Dependabot PRs enable auto-merge
-  only after required checks pass; major updates remain manual.
+  only after required checks pass; grouped `major` PRs and semver-major
+  updates remain manual.
 - Production images are multi-stage, use distroless nonroot, and contain no
   package manager or build toolchain. Publish jobs only receive
   `packages: write`; pull-request jobs do not receive deployment secrets.
