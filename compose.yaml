@@ -1,6 +1,6 @@
 services:
   db:
-    image: postgis/postgis:16-3.4
+    image: postgis/postgis:16-3.4@sha256:44126d872ac91993766c341e369c539e8196614321765d36a6f1bab0419a5fa5
     environment:
       POSTGRES_DB: kidstracker
       POSTGRES_USER: tracker
@@ -35,7 +35,7 @@ services:
         condition: service_healthy
 
   traefik:
-    image: traefik:v3.5.3
+    image: traefik:v3.5.3@sha256:d6be8725d21b45bdd84b93ea01438256e0e3c94aa8fa51834fe87f37cd5d4af8
     profiles: ["https"]
     command:
       - --api.dashboard=false
